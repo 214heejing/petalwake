@@ -96,7 +96,8 @@ export class River {
     let poolY = null;
     if (def.pool) {
       const [px, pz, pr] = def.pool;
-      // measure ground height around the pool rim so the tarn fills cleanly to the basin lip
+      // measure ground height around the pool rim and center so the tarn fills cleanly to the basin lip
+      const bedCenter = terrain.heightAt(px, pz);
       let rimMin = Infinity;
       for (let k = 0; k < 24; k++) {
         const a = (k / 24) * Math.PI * 2;
@@ -107,7 +108,7 @@ export class River {
       for (let i = 0; i < allR.length; i++) {
         if (Math.hypot(allR[i].x - px, allR[i].z - pz) >= pr * 0.72) { startIdx = i; break; }
       }
-      poolY = Math.max(allR[startIdx].y, rimMin - 0.1);
+      poolY = Math.min(Math.max(bedCenter + 3.2, rimMin - 0.15), Math.max(bedCenter + 5.4, rimMin + 0.35));
       const pg = new THREE.CircleGeometry(pr * 1.18, 64);
       pg.rotateX(-Math.PI / 2);
       const pm = new THREE.Mesh(pg, this.poolMat);

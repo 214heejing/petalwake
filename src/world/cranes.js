@@ -5,9 +5,9 @@ import { shared } from '../core/ctx.js';
 import { SKY_UNIFORMS } from './sky.js';
 
 const FLOCKS = [
-  { cx: 120, cz: -280, r: 520, y: 540, n: 8, speed: 0.075, scale: 2.3 },    // around 太白玄峰 summit
-  { cx: -520, cz: 620, r: 240, y: 265, n: 6, speed: -0.105, scale: 1.9 },   // over 青云灵潭
-  { cx: 1480, cz: 380, r: 220, y: 240, n: 6, speed: 0.115, scale: 1.9 },    // over 飞霞潭
+  { cx: 40, cz: -560, r: 460, y: 530, n: 8, speed: 0.075, scale: 2.3 },     // around 太白玄峰 summit
+  { cx: -780, cz: 480, r: 280, y: 240, n: 6, speed: -0.105, scale: 1.9 },   // over 青云灵潭 & west strait
+  { cx: 1580, cz: 480, r: 360, y: 220, n: 6, speed: 0.115, scale: 1.9 },    // over east strait & 飞霞东屿
 ];
 
 // 10 vertices per crane: beak/head, shoulders, wing elbows, wingtips, tail base, tail tips

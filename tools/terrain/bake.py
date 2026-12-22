@@ -173,81 +173,93 @@ def seg_dist(px, pz, ax, az, bx, bz):
 
 
 # ----------------------------------------------------------------------------------------
-# layout (all in metres; x east, z south, north = -z) — 10.24 km Xianxia island
+# layout (all in metres; x east, z south, north = -z) — 10.24 km 3-island Xianxia archipelago
+#   1 Large Main Island「太白玄岛」+ 1 Medium Island「飞霞东屿」+ 1 Small Island「听松翠屿」
 # ----------------------------------------------------------------------------------------
 
-ELLIPSES = np.array([
-    # cx,     cz,      rx,     rz,    rot(deg)
-    [-120.0,  -680.0, 2880.0, 1280.0, -5.0],   # north alpine highland
-    [380.0,    660.0, 2320.0, 1520.0, 10.0],   # south valley & meadow body
-    [-2280.0,  -60.0, 1050.0,  940.0,  0.0],   # west peach-blossom shoulder
-    [2060.0,  -340.0, 1340.0, 1260.0,  0.0],   # east pine highland
-])
+ISLANDS = [
+    {"id": "main", "name": "太白玄岛", "x": -40.0,   "z": -260.0, "r": 1950.0},
+    {"id": "east", "name": "飞霞东屿", "x": 2400.0,  "z":  940.0, "r": 1120.0},
+    {"id": "west", "name": "听松翠屿", "x": -2360.0, "z": 1380.0, "r":  720.0},
+]
 
-# capsule chains: x, z, radius
+# Ellipses grouped per island so straits never smear into land bridges
+MAIN_ELL = np.array([
+    # cx,     cz,      rx,     rz,    rot(deg)
+    [ -80.0,  -560.0, 1650.0,  960.0, -5.0],   # north alpine plateau
+    [  40.0,   320.0, 1420.0,  820.0,  8.0],   # south valley & harbour bay
+    [-1320.0, -180.0,  620.0,  560.0,  0.0],   # western peach-blossom shoulder
+    [1080.0,  -420.0,  680.0,  600.0,  0.0],   # eastern ridge
+])
+EAST_ELL = np.array([
+    [2320.0,   820.0,  960.0,  680.0, -16.0],  # medium island body
+    [2680.0,  1260.0,  540.0,  460.0,  12.0],  # southeast lobe
+])
+WEST_ELL = np.array([
+    [-2320.0, 1460.0,  610.0,  470.0,  18.0],  # small island body
+    [-2520.0, 1180.0,  320.0,  290.0, -10.0],  # northwest cape
+])
+ELLIPSES = MAIN_ELL  # kept for signature compatibility
+
+# capsule chains: x, z, radius (carved into Main Island only)
 FJORD = np.array([
-    [-1080.0, -2460.0, 170.0],
-    [-980.0,  -2040.0, 148.0],
-    [-820.0,  -1640.0, 122.0],
-    [-640.0,  -1280.0, 100.0],
-    [-510.0,  -1010.0,  80.0],
-    [-440.0,   -840.0,  64.0],
+    [-760.0, -1720.0, 125.0],
+    [-680.0, -1480.0, 108.0],
+    [-580.0, -1240.0,  88.0],
+    [-460.0, -1030.0,  68.0],
+    [-340.0,  -820.0,  48.0],
 ])
 HEADLAND_W = np.array([
-    [-1950.0, -1240.0, 180.0],
-    [-2340.0, -1740.0, 140.0],
-    [-2640.0, -2140.0, 104.0],
-    [-2790.0, -2380.0,  78.0],
+    [-1560.0, -760.0, 140.0],
+    [-1860.0, -1120.0, 110.0],
+    [-2080.0, -1420.0,  78.0],
 ])
 HEADLAND_E = np.array([
-    [2120.0, -1040.0, 240.0],
-    [2580.0, -1520.0, 195.0],
-    [2900.0, -1860.0, 148.0],
+    [1360.0, -780.0, 165.0],
+    [1720.0, -1140.0, 132.0],
+    [1980.0, -1380.0,  98.0],
 ])
-# sea stacks: x, z, radius, top height (dramatic misty karst islets around coast)
+# sea stacks around northern cliffs of main island + outer flanks of east/west islands
 STACKS = np.array([
-    [-2980.0, -2620.0, 44.0, 110.0],
-    [-3100.0, -2800.0, 26.0,  68.0],
-    [-1580.0, -2440.0, 60.0, 142.0],
-    [-1750.0, -2640.0, 32.0,  78.0],
-    [-1240.0, -2580.0, 22.0,  52.0],
-    [ -540.0, -2480.0, 42.0,  96.0],
-    [  260.0, -2460.0, 68.0, 158.0],
-    [  500.0, -2680.0, 36.0,  88.0],
-    [  110.0, -2740.0, 20.0,  48.0],
-    [ 1320.0, -2360.0, 50.0, 124.0],
-    [ 1950.0, -2320.0, 28.0,  68.0],
-    [ 3220.0, -2140.0, 50.0, 118.0],
-    [ 3420.0, -2320.0, 24.0,  58.0],
-    [-3720.0,  -680.0, 42.0,  82.0],
-    [ 3720.0,  -260.0, 44.0,  88.0],
+    [-2260.0, -1580.0, 40.0,  98.0],
+    [-1240.0, -1760.0, 52.0, 128.0],
+    [-1060.0, -1890.0, 26.0,  68.0],
+    [ -360.0, -1820.0, 38.0,  88.0],
+    [  320.0, -1840.0, 58.0, 142.0],
+    [  520.0, -2020.0, 30.0,  74.0],
+    [ 1180.0, -1680.0, 44.0, 108.0],
+    [ 2240.0, -1560.0, 46.0, 112.0],
+    [ 3420.0,   420.0, 38.0,  86.0],
+    [ 3560.0,  1120.0, 30.0,  72.0],
+    [-3160.0,  1120.0, 34.0,  78.0],
+    [-3060.0,  1760.0, 26.0,  60.0],
 ])
-LAGOON = np.array([320.0, 2920.0, 1020.0])
+LAGOON = np.array([-160.0, 1380.0, 460.0])
 ISLETS = np.array([
-    # x, z, radius, top height (low sandy/grassy cays at the southern lagoon mouth)
-    [-460.0, 2720.0, 115.0, 12.0],
-    [ 920.0, 2820.0,  90.0, 10.0],
-    [ 220.0, 3140.0,  64.0,  7.0],
+    # x, z, radius, top height (scenic sandy/grassy cays in the open straits)
+    [ 1080.0,  1480.0,  72.0,  9.0],
+    [-1180.0,  1660.0,  64.0,  8.0],
+    [  240.0,  2040.0,  52.0,  6.0],
 ])
-# Central Snow Mountain「太白玄峰」: cx, cz, radius, extra height
-MOUNTAIN = np.array([120.0, -280.0, 1950.0, 580.0])
+# Central Snow Mountain「太白玄峰」on the large main island: cx, cz, radius, extra height
+MOUNTAIN = np.array([40.0, -560.0, 1380.0, 560.0])
 
 # Reserved Chinese town sites (Phase 3): id, name, x, z, radius
 TOWN_SITES = [
-    {"id": "canglandu", "name": "沧澜渡", "x": -220.0, "z": 1850.0, "r": 420.0},
-    {"id": "tingsongwu", "name": "听松坞", "x": 380.0, "z": -1950.0, "r": 240.0},
+    {"id": "canglandu",  "name": "沧澜渡", "x":  -160.0, "z":  960.0, "r": 320.0},
+    {"id": "tingsongwu", "name": "听松坞", "x": -2260.0, "z": 1460.0, "r": 190.0},
 ]
 
-# Planned floating sky islands (Phase 2) aligned with the two plunge pools below
+# Planned floating sky islands (Phase 2) spanning the 3 islands and ocean straits
 SKY_SITES = [
-    {"id": "qingyun", "name": "青云仙宫", "x": -520.0, "z": 520.0, "y": 420.0, "r": 140.0, "fallTo": [-520.0, 680.0]},
-    {"id": "feixia",  "name": "飞霞崖",   "x": 1480.0, "z": 280.0, "y": 320.0, "r":  95.0, "fallTo": [1480.0, 420.0]},
-    {"id": "wenjian", "name": "问剑台",   "x":  760.0, "z": -740.0, "y": 560.0, "r":  65.0, "fallTo": None},
-    {"id": "danyi",   "name": "炼丹小岛", "x": -1180.0, "z": -120.0, "y": 290.0, "r": 52.0, "fallTo": None},
-    {"id": "guanyun", "name": "观云孤峰", "x":  420.0, "z": 1240.0, "y": 250.0, "r": 46.0, "fallTo": None},
+    {"id": "qingyun", "name": "青云仙宫", "x":  -640.0, "z":  200.0, "y": 410.0, "r": 140.0, "fallTo": [-640.0,  320.0]},
+    {"id": "feixia",  "name": "飞霞崖",   "x":  2120.0, "z":  540.0, "y": 310.0, "r":  95.0, "fallTo": [2120.0,  660.0]},
+    {"id": "wenjian", "name": "问剑台",   "x":   540.0, "z": -980.0, "y": 540.0, "r":  65.0, "fallTo": None},
+    {"id": "penglai", "name": "蓬莱云桥", "x":  1180.0, "z":  280.0, "y": 250.0, "r":  54.0, "fallTo": None},
+    {"id": "wanghai", "name": "望海丹亭", "x": -1360.0, "z":  880.0, "y": 220.0, "r":  48.0, "fallTo": None},
 ]
 
-# 5-river network: 3 snowmelt streams + 2 sky-waterfall receiving rivers
+# 5-river network across the main and medium islands (3 snowmelt + 2 sky-waterfall receiving rivers)
 RIVER_SPECS = [
     {
         "id": "snow_west",
@@ -255,15 +267,14 @@ RIVER_SPECS = [
         "kind": "snowmelt",
         "pool": None,
         "w0": 4.2,
-        "w1": 9.5,
+        "w1": 9.2,
         "cliff_fall": True,
         "ctrl": np.array([
-            [-320.0, -390.0],
-            [-540.0, -520.0],
-            [-720.0, -640.0],
-            [-640.0, -780.0],
-            [-490.0, -830.0],
-            [-435.0, -895.0],
+            [-260.0, -640.0],
+            [-430.0, -700.0],
+            [-540.0, -745.0],
+            [-450.0, -820.0],
+            [-360.0, -860.0],
         ]),
     },
     {
@@ -272,15 +283,14 @@ RIVER_SPECS = [
         "kind": "snowmelt",
         "pool": None,
         "w0": 3.8,
-        "w1": 8.6,
+        "w1": 8.4,
         "cliff_fall": True,
         "ctrl": np.array([
-            [520.0, -680.0],
-            [680.0, -960.0],
-            [860.0, -1240.0],
-            [790.0, -1580.0],
-            [920.0, -1980.0],
-            [980.0, -2380.0],
+            [340.0,  -860.0],
+            [470.0, -1040.0],
+            [590.0, -1240.0],
+            [560.0, -1420.0],
+            [640.0, -1580.0],
         ]),
     },
     {
@@ -289,50 +299,46 @@ RIVER_SPECS = [
         "kind": "snowmelt",
         "pool": None,
         "w0": 4.0,
-        "w1": 9.2,
+        "w1": 9.0,
         "cliff_fall": False,
         "ctrl": np.array([
-            [820.0, -120.0],
-            [1180.0, -220.0],
-            [1560.0, -260.0],
-            [2040.0, -410.0],
-            [2580.0, -380.0],
-            [3380.0, -220.0],
+            [ 580.0, -440.0],
+            [ 840.0, -480.0],
+            [1160.0, -410.0],
+            [1480.0, -340.0],
+            [1840.0, -290.0],
         ]),
     },
     {
         "id": "sky_south",
         "name": "青云天瀑河",
         "kind": "skyfall",
-        "pool": [-520.0, 680.0, 55.0],
+        "pool": [-640.0, 320.0, 48.0],
         "w0": 6.0,
-        "w1": 12.5,
+        "w1": 12.0,
         "cliff_fall": False,
         "ctrl": np.array([
-            [-520.0,  680.0],
-            [-480.0, 1020.0],
-            [-360.0, 1380.0],
-            [-140.0, 1680.0],
-            [ -20.0, 1980.0],
-            [ 140.0, 2320.0],
-            [ 240.0, 2760.0],
+            [-640.0,  320.0],
+            [-580.0,  540.0],
+            [-460.0,  760.0],
+            [-340.0,  940.0],
+            [-220.0, 1080.0],
         ]),
     },
     {
         "id": "sky_east",
         "name": "飞霞天瀑河",
         "kind": "skyfall",
-        "pool": [1480.0, 420.0, 45.0],
-        "w0": 5.2,
-        "w1": 11.0,
+        "pool": [2120.0, 660.0, 42.0],
+        "w0": 5.0,
+        "w1": 10.2,
         "cliff_fall": False,
         "ctrl": np.array([
-            [1480.0,  420.0],
-            [1680.0,  680.0],
-            [1960.0,  890.0],
-            [2240.0, 1140.0],
-            [2620.0, 1360.0],
-            [3160.0, 1480.0],
+            [2120.0,  660.0],
+            [2280.0,  840.0],
+            [2520.0, 1040.0],
+            [2760.0, 1210.0],
+            [2980.0, 1340.0],
         ]),
     },
 ]
@@ -379,50 +385,72 @@ def chain_sdf(px, pz, chain):
 
 @njit(inline="always")
 def northness(x, z):
-    """1 on the cliffy north / west / east coasts, 0 on the gentle southern shore."""
-    w = fbm(x / 2100.0, z / 2100.0, 2, 91) * 420.0
-    return smoothstep(1050.0, -260.0, z + w)
+    """1 on cliffy outer/northern coasts, 0 on gentle inner strait-facing sandy shores."""
+    w = fbm(x / 1800.0, z / 1800.0, 2, 91) * 320.0
+    # outer north of main island
+    n_main = smoothstep(420.0, -560.0, z + w)
+    # outer east edge of medium island「飞霞东屿」
+    n_east = smoothstep(2350.0, 3050.0, x + w * 0.6) * smoothstep(200.0, 900.0, z)
+    # outer west/south edge of small island「听松翠屿」
+    n_west = smoothstep(-2150.0, -2750.0, x - w * 0.5) * smoothstep(850.0, 1450.0, z)
+    return max(max(n_main, n_east * 0.8), n_west * 0.72)
+
+
+@njit(inline="always")
+def _blend_ell(wx, wz, ell, k):
+    d = 1e9
+    for e in range(ell.shape[0]):
+        c = math.cos(ell[e, 4] * 0.017453292)
+        s = math.sin(ell[e, 4] * 0.017453292)
+        qx = (wx - ell[e, 0]) * c + (wz - ell[e, 1]) * s
+        qz = -(wx - ell[e, 0]) * s + (wz - ell[e, 1]) * c
+        r = math.sqrt((qx / ell[e, 2]) ** 2 + (qz / ell[e, 3]) ** 2)
+        de = (r - 1.0) * min(ell[e, 2], ell[e, 3])
+        d = smin(d, de, k)
+    return d
 
 
 @njit(parallel=True, fastmath=True, cache=True)
-def land_field(n, cell, half, ell, fjord, hw, he, stacks, lagoon, islets, seed):
-    """Implicit island: negative = land. Returns the field."""
+def land_field(n, cell, half, main_ell, east_ell, west_ell, fjord, hw, he, stacks, lagoon, islets, seed):
+    """Implicit 3-island archipelago: negative = land. Crisp min() keeps straits wide open."""
     out = np.empty((n, n), np.float32)
     for iz in prange(n):
         z = (iz + 0.5) * cell - half
         for ix in range(n):
             x = (ix + 0.5) * cell - half
             nn = northness(x, z)
-            # domain warp for organic coast
-            wx = x + fbm(x / 1450.0 + 3.1, z / 1450.0, 3, seed + 1) * 310.0
-            wz = z + fbm(x / 1450.0, z / 1450.0 + 7.7, 3, seed + 2) * 310.0
-            d = 1e9
-            for e in range(ell.shape[0]):
-                c = math.cos(ell[e, 4] * 0.017453292)
-                s = math.sin(ell[e, 4] * 0.017453292)
-                qx = (wx - ell[e, 0]) * c + (wz - ell[e, 1]) * s
-                qz = -(wx - ell[e, 0]) * s + (wz - ell[e, 1]) * c
-                k = math.sqrt((qx / ell[e, 2]) ** 2 + (qz / ell[e, 3]) ** 2)
-                de = (k - 1.0) * min(ell[e, 2], ell[e, 3])
-                d = smin(d, de, 520.0)
-            d = smin(d, chain_sdf(wx, wz, hw), 150.0)
-            d = smin(d, chain_sdf(wx, wz, he), 190.0)
-            # coastline roughness: bold headlands and coves in the north, smooth arcs in the south
+            wx = x + fbm(x / 1100.0 + 3.1, z / 1100.0, 3, seed + 1) * 210.0
+            wz = z + fbm(x / 1100.0, z / 1100.0 + 7.7, 3, seed + 2) * 210.0
+            # 1) Large Main Island「太白玄岛」
+            dm = _blend_ell(wx, wz, main_ell, 320.0)
+            dm = smin(dm, chain_sdf(wx, wz, hw), 120.0)
+            dm = smin(dm, chain_sdf(wx, wz, he), 140.0)
             amp = 0.3 + 0.7 * nn
-            d += amp * (fbm(x / 840.0, z / 840.0, 3, seed + 3) * 240.0
-                        + fbm(x / 240.0, z / 240.0, 3, seed + 4) * 68.0 * nn
-                        + fbm(x / 72.0, z / 72.0, 2, seed + 5) * 18.0 * nn)
-            # lagoon bay (subtract) - not warped so the beach arc stays clean
+            dm += amp * (fbm(x / 680.0, z / 680.0, 3, seed + 3) * 165.0
+                         + fbm(x / 210.0, z / 210.0, 3, seed + 4) * 52.0 * nn
+                         + fbm(x / 64.0, z / 64.0, 2, seed + 5) * 14.0 * nn)
             dl = math.sqrt((x - lagoon[0]) ** 2 + (z - lagoon[1]) ** 2) - lagoon[2]
-            dl += fbm(x / 640.0, z / 640.0, 2, seed + 6) * 95.0
-            d = -smin(-d, dl, 250.0)
-            # fjord (subtract) with slightly noisy walls
-            df = chain_sdf(x, z, fjord) + fbm(x / 150.0, z / 150.0, 3, seed + 8) * 26.0
-            d = -smin(-d, df, 48.0)
+            dl += fbm(x / 480.0, z / 480.0, 2, seed + 6) * 72.0
+            dm = -smin(-dm, dl, 180.0)
+            df = chain_sdf(x, z, fjord) + fbm(x / 120.0, z / 120.0, 3, seed + 8) * 22.0
+            dm = -smin(-dm, df, 42.0)
+
+            # 2) Medium Island「飞霞东屿」
+            de = _blend_ell(wx, wz, east_ell, 210.0)
+            de += (0.35 + 0.65 * nn) * (fbm(x / 520.0 + 4.1, z / 520.0, 3, seed + 13) * 120.0
+                                        + fbm(x / 160.0, z / 160.0, 2, seed + 14) * 30.0)
+
+            # 3) Small Island「听松翠屿」
+            dw = _blend_ell(wx, wz, west_ell, 150.0)
+            dw += (0.35 + 0.65 * nn) * (fbm(x / 420.0 - 2.7, z / 420.0, 3, seed + 15) * 85.0
+                                        + fbm(x / 130.0, z / 130.0, 2, seed + 16) * 22.0)
+
+            # Crisp union keeps navigable ocean straits clean between all 3 islands
+            d = min(min(dm, de), dw)
+
             # sea stacks and cays (union)
             for s_i in range(stacks.shape[0]):
                 r = stacks[s_i, 2]
-                # each stack is a lopsided slab: stretched along its own axis, with bites out of it
                 ca = math.cos(s_i * 2.4)
                 sa = math.sin(s_i * 2.4)
                 ux = (x - stacks[s_i, 0]) * ca + (z - stacks[s_i, 1]) * sa
@@ -434,8 +462,8 @@ def land_field(n, cell, half, ell, fjord, hw, he, stacks, lagoon, islets, seed):
                 ds += fbm(x / 26.0, z / 26.0, 3, seed + 40 + s_i) * 9.0
                 d = min(d, ds)
             for s_i in range(islets.shape[0]):
-                ds = math.sqrt((x - islets[s_i, 0]) ** 2 + ((z - islets[s_i, 1]) * 1.5) ** 2) - islets[s_i, 2]
-                ds += fbm(x / 60.0, z / 60.0, 2, seed + 70 + s_i) * 14.0
+                ds = math.sqrt((x - islets[s_i, 0]) ** 2 + ((z - islets[s_i, 1]) * 1.4) ** 2) - islets[s_i, 2]
+                ds += fbm(x / 52.0, z / 52.0, 2, seed + 70 + s_i) * 12.0
                 d = min(d, ds)
             out[iz, ix] = d
     return out
@@ -443,58 +471,57 @@ def land_field(n, cell, half, ell, fjord, hw, he, stacks, lagoon, islets, seed):
 
 @njit(inline="always")
 def _peak_lobe(x, z, cx, cz, rx, rz, hmax, seed):
-    wx = (x - cx) + fbm(x / 680.0, z / 680.0, 2, seed) * 180.0
-    wz = (z - cz) + fbm(x / 680.0 + 7.3, z / 680.0, 2, seed + 1) * 180.0
+    wx = (x - cx) + fbm(x / 520.0, z / 520.0, 2, seed) * 140.0
+    wz = (z - cz) + fbm(x / 520.0 + 7.3, z / 520.0, 2, seed + 1) * 140.0
     r = math.sqrt((wx / rx) ** 2 + (wz / rz) ** 2)
     if r >= 1.0:
         return 0.0
     f = 1.0 - r
     f = f * f * (3.0 - 2.0 * f)
-    rd = ridged(x / 720.0 + 1.4, z / 720.0 - 0.8, 5, seed + 2)
-    # sharp alpine arêtes & dramatic Xianxia pinnacle silhouette
-    return hmax * (f ** 1.45) * (0.48 + 0.82 * rd * (0.38 + 0.62 * f))
+    rd = ridged(x / 560.0 + 1.4, z / 560.0 - 0.8, 5, seed + 2)
+    return hmax * (f ** 1.42) * (0.48 + 0.82 * rd * (0.38 + 0.62 * f))
 
 
 @njit(inline="always")
 def mountain_height(x, z, mt, seed):
-    """Multi-peak central Xianxia snow mountain「太白玄峰」with main spire and flanking ridges."""
+    """Multi-peak central Xianxia snow mountain「太白玄峰」on the main island."""
     cx, cz, rad, hmax = mt[0], mt[1], mt[2], mt[3]
-    # Primary central summit
     main_p = _peak_lobe(x, z, cx, cz, rad * 0.88, rad * 0.82, hmax, seed + 20)
-    # Three flanking alpine sub-peaks creating sweeping ridges and glacial cirques
-    west_p = _peak_lobe(x, z, cx - 640.0, cz + 140.0, rad * 0.56, rad * 0.50, hmax * 0.72, seed + 25)
-    east_p = _peak_lobe(x, z, cx + 680.0, cz - 190.0, rad * 0.60, rad * 0.52, hmax * 0.76, seed + 29)
-    north_p = _peak_lobe(x, z, cx - 120.0, cz - 690.0, rad * 0.52, rad * 0.48, hmax * 0.66, seed + 33)
+    west_p = _peak_lobe(x, z, cx - 460.0, cz + 110.0, rad * 0.56, rad * 0.50, hmax * 0.72, seed + 25)
+    east_p = _peak_lobe(x, z, cx + 490.0, cz - 140.0, rad * 0.60, rad * 0.52, hmax * 0.76, seed + 29)
+    north_p = _peak_lobe(x, z, cx - 90.0, cz - 490.0, rad * 0.52, rad * 0.48, hmax * 0.66, seed + 33)
     h = max(max(main_p, west_p), max(east_p, north_p))
-    # Broad alpine apron joining the sub-peaks into one cohesive massif
     dx = (x - cx) / rad
     dz = (z - cz) / (rad * 0.92)
     r = math.sqrt(dx * dx + dz * dz)
     if r < 1.0:
-        apron = (1.0 - r) ** 2 * hmax * 0.30
-        h = max(h, apron) + apron * 0.22
-    # Glacial cirque bowls high on the flanks (feeds snowmelt valleys)
-    c1 = math.exp(-(((x - (cx - 410.0)) / 320.0) ** 2 + ((z - (cz - 130.0)) / 270.0) ** 2))
-    c2 = math.exp(-(((x - (cx + 420.0)) / 310.0) ** 2 + ((z - (cz - 360.0)) / 260.0) ** 2))
-    c3 = math.exp(-(((x - (cx + 580.0)) / 340.0) ** 2 + ((z - (cz + 180.0)) / 290.0) ** 2))
-    h -= (58.0 * c1 + 52.0 * c2 + 48.0 * c3) * smoothstep(0.15, 0.55, 1.0 - r)
+        apron = (1.0 - r) ** 2 * hmax * 0.28
+        h = max(h, apron) + apron * 0.20
+    c1 = math.exp(-(((x - (cx - 290.0)) / 240.0) ** 2 + ((z - (cz - 100.0)) / 200.0) ** 2))
+    c2 = math.exp(-(((x - (cx + 310.0)) / 230.0) ** 2 + ((z - (cz - 260.0)) / 195.0) ** 2))
+    c3 = math.exp(-(((x - (cx + 410.0)) / 250.0) ** 2 + ((z - (cz + 140.0)) / 215.0) ** 2))
+    h -= (48.0 * c1 + 42.0 * c2 + 38.0 * c3) * smoothstep(0.15, 0.55, 1.0 - r)
     return max(h, 0.0)
 
 
 @njit(inline="always")
 def plateau_height(x, z, mt, stacks, islets, seed):
-    """Top surface of the island before the coast profile is applied."""
-    nn = smoothstep(1700.0, -1550.0, z + fbm(x / 2400.0, z / 2400.0, 2, seed + 10) * 480.0)
-    p = 28.0 + 115.0 * nn
+    """Top surface of the 3 islands before the coast profile is applied."""
+    nn = smoothstep(1400.0, -1350.0, z + fbm(x / 2000.0, z / 2000.0, 2, seed + 10) * 380.0)
+    p = 26.0 + 78.0 * nn
     # broad swells, rolling hills, hummocks
-    p += fbm(x / 1950.0 + 0.3, z / 1950.0, 3, seed + 11) * 58.0
-    p += fbm(x / 680.0, z / 680.0 + 2.2, 3, seed + 12) * 24.0 * (0.6 + 0.4 * nn)
-    p += fbm(x / 210.0 + 5.0, z / 210.0, 3, seed + 13) * 6.5
-    # gentle western & southern flower bowls
-    bowl_w = math.exp(-(((x + 1880.0) / 860.0) ** 2 + ((z + 60.0) / 720.0) ** 2))
-    bowl_s = math.exp(-(((x + 280.0) / 820.0) ** 2 + ((z - 1250.0) / 680.0) ** 2))
-    p -= 34.0 * bowl_w + 22.0 * bowl_s
-    p += mountain_height(x, z, mt, seed)
+    p += fbm(x / 1600.0 + 0.3, z / 1600.0, 3, seed + 11) * 44.0
+    p += fbm(x / 540.0, z / 540.0 + 2.2, 3, seed + 12) * 20.0 * (0.6 + 0.4 * nn)
+    p += fbm(x / 180.0 + 5.0, z / 180.0, 3, seed + 13) * 5.5
+    # main island western peach-blossom bowl
+    bowl_w = math.exp(-(((x + 1120.0) / 520.0) ** 2 + ((z + 40.0) / 460.0) ** 2))
+    p -= 24.0 * bowl_w
+    # medium east island「飞霞东屿」scenic rolling hills (100–210 m)
+    east_hill = _peak_lobe(x, z, 2520.0, 740.0, 760.0, 620.0, 155.0, seed + 120)
+    east_sub = _peak_lobe(x, z, 2760.0, 1180.0, 520.0, 440.0, 95.0, seed + 124)
+    # small west island「听松翠屿」intimate wooded hill (~135 m)
+    west_hill = _peak_lobe(x, z, -2420.0, 1340.0, 520.0, 420.0, 128.0, seed + 128)
+    p += mountain_height(x, z, mt, seed) + max(east_hill, east_sub) + west_hill
     p = max(p, 5.0)
     for s_i in range(stacks.shape[0]):
         dd = math.sqrt((x - stacks[s_i, 0]) ** 2 + (z - stacks[s_i, 1]) ** 2)
@@ -1126,7 +1153,7 @@ def main():
         print(f"[{time.time() - t0:6.1f}s] {msg}", flush=True)
 
     tick(f"N={N} cell={CELL:.2f}m")
-    F = land_field(N, CELL, HALF, ELLIPSES, FJORD, HEADLAND_W, HEADLAND_E, STACKS, LAGOON, ISLETS, SEED)
+    F = land_field(N, CELL, HALF, MAIN_ELL, EAST_ELL, WEST_ELL, FJORD, HEADLAND_W, HEADLAND_E, STACKS, LAGOON, ISLETS, SEED)
     land = F < 0
     # drop tiny specks
     lab, cnt = ndimage.label(land)
@@ -1262,7 +1289,7 @@ def main():
     # ---- prop sites (trees, stones, boulders below snowline; no European lighthouse)
     P = Placer(h, slope, cliff, d_in, rdist, hw_at, SEED + 500)
     rng = P.rng
-    cx, cz = -1880.0, -60.0
+    cx, cz = -1120.0, -40.0
     # a quiet stone circle in the western peach-blossom bowl
     for k_ in range(9):
         a = k_ / 9 * TWO_PI + 0.2
@@ -1384,6 +1411,7 @@ def main():
         "lagoon": LAGOON.tolist(),
         "skySites": SKY_SITES,
         "townSites": TOWN_SITES,
+        "islands": ISLANDS,
         "peak": None,
     }
     pk = np.unravel_index(np.argmax(h), h.shape)

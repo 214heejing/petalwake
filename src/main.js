@@ -255,11 +255,9 @@ function frame(now) {
   render(dt);
 }
 
-/** Framing position overlooking「太白玄峰」central snow peak and the「青云灵潭」plunge-pool valley. */
+/** Opening sea-approach framing: gliding over the southern ocean strait toward「太白玄岛」& its central snow peak, with both smaller islands flanking the horizon. */
 function titleCircuit() {
-  const m = game.terrain?.meta;
-  const mt = m?.mountain || [120, -280];
-  return { x: mt[0] - 680, z: mt[1] + 2050, r: 980, agl: 195, yaw: 20 };
+  return { x: -120, z: 2280, r: 980, agl: 165, yaw: 4 };
 }
 
 /** Title screen: the broom flies itself in a lazy circuit over the meadows. */
@@ -401,9 +399,9 @@ function placeName() {
   const ground = T.heightAt(p.x, p.z);
   const town = game.town.nameAt(p.x, p.z);
   if (town) return town;
-  if (m.peak && Math.hypot(p.x - m.peak[0], p.z - m.peak[2]) < 480 && p.y > m.peak[1] - 240) return '玄峰雪巅';
-  if (Math.hypot(p.x + 520, p.z - 680) < 260) return '青云灵潭';
-  if (Math.hypot(p.x - 1480, p.z - 420) < 230) return '飞霞潭';
+  if (m.peak && Math.hypot(p.x - m.peak[0], p.z - m.peak[2]) < 420 && p.y > m.peak[1] - 240) return '玄峰雪巅';
+  if (Math.hypot(p.x + 640, p.z - 320) < 220) return '青云灵潭';
+  if (Math.hypot(p.x - 2120, p.z - 660) < 200) return '飞霞潭';
   if (m.fjord) {
     for (let i = 0; i < m.fjord.length - 1; i++) {
       const a = m.fjord[i], b = m.fjord[i + 1];
@@ -414,12 +412,12 @@ function placeName() {
   }
   if (ground < 0.5) {
     if (m.lagoon && Math.hypot(p.x - m.lagoon[0], p.z - m.lagoon[1]) < m.lagoon[2] + 220) return '沧澜湾';
-    return p.z < -1500 ? '北海苍涛' : '东海云涛';
+    if (p.z > 200 && p.z < 2200 && p.x > -2400 && p.x < 2400) return '沧澜海峡';
+    return p.z < -1200 ? '北海苍涛' : '东海云涛';
   }
-  if (m.mountain && Math.hypot(p.x - m.mountain[0], p.z - m.mountain[1]) < 1550 && ground > 290) return '太白玄峰';
-  if (p.z < -1400) return '听松北崖';
-  if (p.x < -1200) return '西岭桃源';
-  if (p.x > 1600) return '青松东麓';
+  if (Math.hypot(p.x - 2400, p.z - 940) < 1180) return '飞霞东屿';
+  if (Math.hypot(p.x + 2360, p.z - 1380) < 780) return '听松翠屿';
+  if (m.mountain && Math.hypot(p.x - m.mountain[0], p.z - m.mountain[1]) < 1200 && ground > 260) return '太白玄峰';
   return '桃源花海';
 }
 function hud(dt) {
