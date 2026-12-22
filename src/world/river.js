@@ -79,24 +79,11 @@ export class River {
     }
     if (rows.length < 2) return;
 
-    // ---- monotonic water level along bed; stop at cliff brink or sea
-    let level = Infinity, end = rows.length, hitBrink = false;
-    for (let i = 0; i < rows.length; i++) {
-      const bed = terrain.heightAt(rows[i].x, rows[i].z);
-      if (level < Infinity && bed < level - DEPTH - 4.0) { end = i; hitBrink = true; break; }
-      level = Math.min(level, bed + DEPTH);
-      rows[i].y = Math.max(level, 0.12);
-      if (bed < -1.8 && i > 4) { end = i; break; }
-    }
-    const allR = rows.slice(0, end);
-    if (allR.length < 2) return;
-
-    // ---- plunge pool / emerald tarn at sky-waterfall impact point
+    // ---- plunge pool / emerald tarn at sky-waterfall impact point (slice past basin BEFORE computing river heights!)
     let startIdx = 0;
     let poolY = null;
     if (def.pool) {
       const [px, pz, pr] = def.pool;
-      // measure ground height around the pool rim and center so the tarn fills cleanly to the basin lip
       const bedCenter = terrain.heightAt(px, pz);
       let rimMin = Infinity;
       for (let k = 0; k < 24; k++) {
@@ -104,9 +91,8 @@ export class River {
         const h = terrain.heightAt(px + Math.cos(a) * pr * 0.92, pz + Math.sin(a) * pr * 0.92);
         if (h < rimMin) rimMin = h;
       }
-      // start the flowing ribbon just downstream of the pool rim so no ribbon cuts across the tarn
-      for (let i = 0; i < allR.length; i++) {
-        if (Math.hypot(allR[i].x - px, allR[i].z - pz) >= pr * 0.72) { startIdx = i; break; }
+      for (let i = 0; i < rows.length; i++) {
+        if (Math.hypot(rows[i].x - px, rows[i].z - pz) >= pr * 0.72) { startIdx = i; break; }
       }
       poolY = Math.min(Math.max(bedCenter + 3.2, rimMin - 0.15), Math.max(bedCenter + 5.4, rimMin + 0.35));
       const pg = new THREE.CircleGeometry(pr * 1.18, 64);
@@ -118,17 +104,35 @@ export class River {
       this.pools.push({ x: px, y: poolY, z: pz, r: pr * 1.08, mesh: pm });
     }
 
-    const R = allR.slice(startIdx);
-    const n = R.length;
-    if (n < 2) return;
-    if (poolY !== null) {
-      R[0].y = poolY;
-      for (let i = 1; i < n; i++) R[i].y = Math.min(R[i].y, R[i - 1].y);
+    // ---- sample bed elevations from startIdx forward; only stop at a true sheer cliff brink or sea entry
+    const beds = new Float32Array(rows.length - startIdx);
+    for (let i = startIdx; i < rows.length; i++) beds[i - startIdx] = terrain.heightAt(rows[i].x, rows[i].z);
+
+    let end = beds.length, hitBrink = false;
+    for (let k = 0; k < beds.length; k++) {
+      if (k > 4 && beds[k] < -1.8) { end = k; break; }
+      if (def.cliffFall && k > beds.length * 0.45 && beds[k] > 18.0) {
+        const drop1 = k > 0 ? beds[k - 1] - beds[k] : 0;
+        const k4 = Math.min(beds.length - 1, k + 4);
+        const drop4 = k4 > k ? beds[k] - beds[k4] : 0;
+        if (drop1 > 5.5 || drop4 > 16.0) { end = k; hitBrink = true; break; }
+      }
     }
 
-    for (let pass = 0; pass < 3; pass++) {
+    const R = rows.slice(startIdx, startIdx + end);
+    const n = R.length;
+    if (n < 2) return;
+
+    // Initialize heights strictly above the bed so NO snowmelt creek or river is ever buried underground
+    for (let i = 0; i < n; i++) R[i].y = Math.max(beds[i] + DEPTH, 0.12);
+    if (poolY !== null) R[0].y = Math.max(poolY, beds[0] + 0.55);
+
+    for (let pass = 0; pass < 4; pass++) {
       for (let i = 1; i < n - 1; i++) {
-        R[i].y = Math.min(R[i].y, (R[i - 1].y + R[i].y * 2 + R[i + 1].y) / 4 + 0.03);
+        const localSlope = Math.abs(beds[Math.min(n - 1, i + 2)] - beds[Math.max(0, i - 2)]) / (4.0 * STEP);
+        const minClear = localSlope > 0.18 ? 0.72 : 0.46;
+        const smoothed = (R[i - 1].y + R[i].y * 2 + R[i + 1].y) * 0.25;
+        R[i].y = Math.max(beds[i] + minClear, smoothed, 0.10);
       }
     }
     for (let i = 0; i < n; i++) {
@@ -136,11 +140,12 @@ export class River {
       R[i].slope = Math.max(0, (a.y - b.y) / Math.max(b.s - a.s, 1e-3));
     }
 
-    // ---- ribbon mesh
+    // ---- ribbon mesh (slightly wider on alpine snowmelt streams so rushing water reads crisply)
     const AC = 5;
+    const widthMul = def.kind === 'snowmelt' ? 1.42 : 1.18;
     const pos = new Float32Array(n * AC * 3), flow = new Float32Array(n * AC * 4), dir = new Float32Array(n * AC * 2);
     for (let i = 0; i < n; i++) {
-      const r = R[i], w = r.hw * 1.18;
+      const r = R[i], w = r.hw * widthMul;
       for (let j = 0; j < AC; j++) {
         const u = (j / (AC - 1)) * 2 - 1, k = i * AC + j;
         pos[k * 3] = r.x - r.tz * u * w; pos[k * 3 + 1] = r.y; pos[k * 3 + 2] = r.z + r.tx * u * w;
@@ -297,7 +302,8 @@ void main(){
   vFlow = aFlow; vDir = aDir;
   vec3 p = position;
   float camD = distance(p, uCamPos);
-  p.y += clamp((camD - 140.0) * 0.006, 0.0, 6.0);
+  // Lift steep alpine snowmelt creeks gently so rushing streams never z-fight on mountain slopes
+  p.y += clamp((camD - 140.0) * 0.006, 0.0, 6.0) + 0.25 * smoothstep(0.05, 0.35, aFlow.z);
   p.xz -= vec2(-aDir.y, aDir.x) * aFlow.x * aFlow.w * 0.22 * smoothstep(140.0, 520.0, camD);
   vWorld = p;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
@@ -325,17 +331,18 @@ void main(){
   float bed = terrainH(P.xz);
   float depth = P.y - bed;
   float camD = distance(P, uCamPos);
-  if (depth < -0.02 && camD < 140.0) discard;
+  if (depth < -0.35 && camD < 140.0) discard;
   depth = max(depth, 0.0);
   float u = vFlow.x, s = vFlow.y, slope = vFlow.z, w = vFlow.w;
   vec3 V = normalize(uCamPos - P);
-  float speed = (1.3 + 9.0 * slope) * (1.0 - 0.45 * u * u);
+  // Crisp, fast-moving directional flow for alpine snowmelt brooks & gentle valley streams
+  float speed = (2.6 + 16.0 * slope) * (1.0 - 0.38 * u * u);
   vec2 f = vec2(u * w, s);
-  vec4 r1 = texture(uRipple, f / vec2(6.0, 11.0) + vec2(0.0, -uTime * speed / 11.0));
-  vec4 r2 = texture(uRipple, f / vec2(2.6, 4.6) + vec2(0.37, -uTime * speed * 1.3 / 4.6));
-  vec2 rip = (r1.xy - 0.5) * 0.7 + (r2.xy - 0.5) * 0.5;
+  vec4 r1 = texture(uRipple, f / vec2(5.2, 9.5) + vec2(0.0, -uTime * speed / 9.5));
+  vec4 r2 = texture(uRipple, f / vec2(2.2, 3.8) + vec2(0.37, -uTime * speed * 1.45 / 3.8));
+  vec2 rip = (r1.xy - 0.5) * 0.8 + (r2.xy - 0.5) * 0.65;
   vec2 across = vec2(-vDir.y, vDir.x);
-  vec2 nxz = (across * rip.x + vDir * rip.y) * (0.28 + 1.4 * slope);
+  vec2 nxz = (across * rip.x + vDir * rip.y) * (0.34 + 1.6 * slope);
   vec3 N = normalize(vec3(nxz.x, 1.0, nxz.y));
 
   vec4 light = texture(uLightTex, worldUV(P.xz));
@@ -343,27 +350,34 @@ void main(){
   vec4 nz = ntex((P.xz + N.xz * 0.6) * 3.0);
   vec3 bedCol = mix(vec3(0.20, 0.24, 0.20), vec3(0.46, 0.48, 0.44), nz.r) * (0.6 + 0.6 * nz.g);
   // crisp jade-emerald mountain meltwater absorption
-  vec3 absorb = exp(-max(depth, 0.0) * vec3(1.65, 0.58, 0.68));
-  vec3 lightIn = uSunColor * 0.32 * (0.2 + 0.8 * sun) + uAmbSky * 0.58;
-  vec3 body = bedCol * absorb * lightIn + vec3(0.022, 0.145, 0.135) * (1.0 - absorb.g) * lightIn;
+  vec3 absorb = exp(-max(depth, 0.0) * vec3(1.55, 0.52, 0.62));
+  vec3 lightIn = uSunColor * 0.34 * (0.25 + 0.75 * sun) + uAmbSky * 0.62;
+  vec3 body = bedCol * absorb * lightIn + vec3(0.028, 0.165, 0.155) * (1.0 - absorb.g) * lightIn;
   float F = 0.02 + 0.98 * pow(1.0 - saturate(dot(N, V)), 5.0);
   vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02; R = normalize(R);
   vec3 sky = skyBase(R);
   vec4 cl = sampleClouds(R);
   sky = sky * (1.0 - cl.a) + cl.rgb;
   float bankRefl = smoothstep(0.35, 1.0, abs(u)) * (0.45 + 0.4 * (1.0 - saturate(dot(V, vec3(0.0, 1.0, 0.0)))));
-  sky = mix(sky * mix(0.74, 1.0, light.g), vec3(0.08, 0.17, 0.09) * (uSunColor * 0.3 * sun + uAmbSky * 0.6), bankRefl);
+  sky = mix(sky * mix(0.76, 1.0, light.g), vec3(0.08, 0.17, 0.09) * (uSunColor * 0.3 * sun + uAmbSky * 0.6), bankRefl);
   vec3 H = normalize(uSunDir + V);
-  float spec = pow(saturate(dot(N, H)), 380.0) * 22.0 * sun;
-  float farK = smoothstep(140.0, 520.0, camD);
-  sky = mix(sky, sky * vec3(0.55, 0.68, 0.78), farK);
-  vec3 col = mix(body, sky, F * mix(1.0, 0.85, farK)) + uSunColor * spec * 0.35 * (1.0 - farK);
+  float spec = pow(saturate(dot(N, H)), 280.0) * 24.0 * sun;
+  float farK = smoothstep(240.0, 900.0, camD);
+  sky = mix(sky, sky * vec3(0.62, 0.74, 0.84), farK * 0.85);
+  vec3 col = mix(body, sky, F * mix(1.0, 0.85, farK)) + uSunColor * spec * 0.42 * (1.0 - farK * 0.65);
 
-  float streak = ntex(vec2(f.x * 2.2, f.y * 0.45 - uTime * speed * 0.45)).b * 0.6 + ntex(vec2(f.x * 5.0, f.y * 1.3 - uTime * speed * 1.3) + 0.4).a * 0.4;
-  float rapids = smoothstep(0.06, 0.32, slope);
-  float foam = smoothstep(0.78 - 0.62 * rapids, 0.92 - 0.50 * rapids, streak);
-  float bank = smoothstep(0.18, 0.02, depth) * smoothstep(0.52, 0.74, streak + 0.5 * rapids) * step(camD, 140.0);
-  foam = max(foam, bank * 0.7);
+  // High-contrast animated flow streaks, chevron ripples & aerated whitewater rapids on sloped creeks
+  float chevron = abs(u) * 2.4;
+  float streak1 = ntex(vec2(f.x * 2.8, (f.y + chevron) * 0.52 - uTime * speed * 0.68)).b;
+  float streak2 = ntex(vec2(f.x * 5.6 + 1.3, f.y * 1.45 - uTime * speed * 1.55) + 0.4).a;
+  float flowRibbon = smoothstep(0.54, 0.86, streak1 * 0.62 + streak2 * 0.38);
+  float streak = streak1 * 0.60 + streak2 * 0.40;
+  float rapids = smoothstep(0.035, 0.22, slope);
+  float foam = smoothstep(0.70 - 0.58 * rapids, 0.86 - 0.46 * rapids, streak);
+  // Subtle gleaming current ribbons even on flatter valley stretches so water clearly flows
+  foam = max(foam, flowRibbon * (0.28 + 0.55 * rapids) * (1.0 - abs(u) * 0.65));
+  float bank = smoothstep(0.24, 0.02, depth) * smoothstep(0.46, 0.70, streak + 0.55 * rapids) * step(camD, 180.0);
+  foam = max(foam, bank * 0.75);
   vec2 wuv = (P.xz - uWake.xy) * uWake.z + 0.5;
   if (wuv.x > 0.0 && wuv.x < 1.0 && wuv.y > 0.0 && wuv.y < 1.0){
     vec4 wk = texture(uWakeTex, wuv);
@@ -371,12 +385,12 @@ void main(){
     float cut = 0.24 + 0.62 * sqrt(ageN);
     foam = max(foam, smoothstep(cut, cut + 0.16, streak) * (1.0 - smoothstep(0.80, 1.0, ageN)) * step(0.003, wk.a));
   }
-  vec3 foamCol = vec3(0.92, 0.96, 0.99) * (uSunColor * 0.30 * (0.25 + 0.75 * sun) + uAmbSky * 0.64);
+  vec3 foamCol = vec3(0.94, 0.97, 1.0) * (uSunColor * 0.34 * (0.28 + 0.72 * sun) + uAmbSky * 0.68);
   col = mix(col, foamCol, saturate(foam));
   col = applyAtmosphere(col, P);
   // Blend the river mouth smoothly into the ocean bay instead of ending at a hard line
   float estuaryAlpha = smoothstep(-1.1, 0.35, bed);
-  float shoreAlpha = camD < 140.0 ? smoothstep(-0.02, 0.08, P.y - bed) : 1.0;
+  float shoreAlpha = camD < 140.0 ? smoothstep(-0.35, 0.15, P.y - bed) : 1.0;
   gl_FragColor = vec4(col, estuaryAlpha * shoreAlpha);
 }
 `;

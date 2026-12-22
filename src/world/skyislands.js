@@ -42,7 +42,7 @@ export class SkyIslands {
     // 1. Ground-grade triplanar cliff + meadow + flagstone shader (shares terrain.mats!)
     this.rockMat = new THREE.ShaderMaterial({
       uniforms: {
-        ...shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex', 'uShadowTex', 'uShadowMat', 'uShadowOn'),
+        ...shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex', 'uStrokesTex', 'uShadowTex', 'uShadowMat', 'uShadowOn'),
         uMatC: { value: terrain.mats.color },
         uMatN: { value: terrain.mats.normal },
         uMean: { value: terrain.mats.mean },
@@ -203,42 +203,72 @@ export class SkyIslands {
 
   _buildGrass(spots) {
     if (!spots.length) return;
-    // Crossed stylized grass/blossom tuft (two intersecting tapered quads)
-    const pos = new Float32Array([
-      -0.88, 0, 0,  0.88, 0, 0,  0.0, 1.75, 0,
-       0, 0, -0.88, 0, 0, 0.88,  0.0, 1.75, 0,
-    ]);
-    const uv = new Float32Array([
-      0, 0, 1, 0, 0.5, 1,
-      0, 0, 1, 0, 0.5, 1,
-    ]);
+    // 3-blade curved arched painterly clump (each blade 2 segments, radiating outward)
+    const pos = [], uv = [], binfo = [], idx = [];
+    const blades = 3;
+    for (let b = 0; b < blades; b++) {
+      const a = (b / blades) * Math.PI * 2 + 0.35;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const sx = -sa, sz = ca;
+      const h = 1.48 + (b === 1 ? 0.34 : b === 2 ? -0.14 : 0.08);
+      const arch = 0.56 + (b % 2) * 0.16;
+      const base = pos.length / 3;
+      const segs = 2;
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const w = (1.0 - Math.pow(t, 1.55)) * 0.28 + 0.04;
+        const out = arch * t * t;
+        const ox = ca * out, oz = sa * out, oy = h * t * (1.0 - 0.14 * t);
+        pos.push(ox - sx * w, oy, oz - sz * w, ox + sx * w, oy, oz + sz * w);
+        uv.push(0, t, 1, t);
+        binfo.push(b / blades, t, b / blades, t);
+      }
+      for (let i = 0; i < segs; i++) {
+        const k = base + i * 2;
+        idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+      }
+    }
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+    g.setAttribute('aBlade', new THREE.BufferAttribute(new Float32Array(binfo), 2));
+    g.setIndex(idx);
 
     const mat = new THREE.ShaderMaterial({
-      uniforms: { ...shared(...SKY_UNIFORMS, 'uTime') },
+      uniforms: { ...shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex', 'uStrokesTex', 'uWind') },
       vertexShader: /* glsl */`
+        attribute vec2 aBlade; // blade phase, t
         uniform float uTime;
         uniform vec3 uCamPos;
+        uniform vec4 uWind;
+        uniform sampler2D uNoiseTex;
+        uniform sampler2D uStrokesTex;
         varying vec2 vUv;
         varying vec3 vWorld;
         varying float vHue;
-        varying float vFade;
+        varying float vTone;
+        varying float vGust;
         void main() {
           vUv = uv;
           vec4 w0 = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
           float dist = distance(w0.xyz, uCamPos);
-          vFade = smoothstep(560.0, 320.0, dist);
-          if (vFade <= 0.01) {
+          float fade = smoothstep(580.0, 320.0, dist);
+          if (fade <= 0.01) {
             gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
             return;
           }
           vHue = fract(sin(dot(w0.xz, vec2(12.9898, 78.233))) * 43758.5453);
-          vec3 p = position * vFade;
-          float sway = sin(uTime * 1.9 + w0.x * 0.13 + w0.z * 0.11) * 0.34 * uv.y * uv.y;
-          p.x += sway;
-          p.z += sway * 0.6;
+          float dab = (textureLod(uStrokesTex, w0.xz / 10.0, 0.0).r - 0.5) * 0.6 + (textureLod(uStrokesTex, w0.xz.yx / 32.0 + 0.37, 0.0).r - 0.5) * 0.8;
+          vec2 wd = uWind.xy;
+          vec2 wa = vec2(dot(w0.xz, wd), dot(w0.xz, vec2(-wd.y, wd.x)));
+          float gust = smoothstep(0.28, 0.80, textureLod(uNoiseTex, vec2(wa.x - uTime * 12.0, wa.y * 0.42) / 256.0 * 0.62, 0.0).r);
+          vGust = gust;
+          vTone = 0.55 + dab * 0.65 + (aBlade.x - 0.5) * 0.14 + (uv.y - 0.5) * 0.16 + 0.12 * gust;
+          vec3 p = position * fade;
+          float t = uv.y;
+          float sway = (0.14 + 0.46 * gust + 0.12 * sin(uTime * 2.1 + w0.x * 0.14 + w0.z * 0.11 + aBlade.x * 6.28)) * t * t;
+          p.x += wd.x * sway;
+          p.z += wd.y * sway;
           vec4 w = instanceMatrix * vec4(p, 1.0);
           vWorld = w.xyz;
           gl_Position = projectionMatrix * viewMatrix * w;
@@ -249,22 +279,26 @@ export class SkyIslands {
         varying vec2 vUv;
         varying vec3 vWorld;
         varying float vHue;
-        varying float vFade;
+        varying float vTone;
+        varying float vGust;
         ${NOISE}
         ${ATMOSPHERE}
+        ${MEADOW}
         void main() {
-          vec3 baseG = mix(vec3(0.08, 0.24, 0.05), vec3(0.18, 0.36, 0.08), vHue);
+          vec3 gBase = meadowGreen(vTone - 0.18) * 0.72;
+          vec3 gTip = meadowGreen(vTone + 0.12) * 1.18;
           vec3 blossom;
           float bSel = fract(vHue * 11.7);
           if (bSel < 0.36) blossom = vec3(0.96, 0.56, 0.72);      // peach pink
           else if (bSel < 0.62) blossom = vec3(0.98, 0.96, 0.90); // pear white
           else if (bSel < 0.82) blossom = vec3(0.76, 0.58, 0.94); // lilac
           else blossom = vec3(0.99, 0.82, 0.22);                  // golden wildflower
-          vec3 tip = vHue > 0.58
-            ? blossom
-            : mix(vec3(0.20, 0.42, 0.09), vec3(0.34, 0.52, 0.12), vUv.y);
-          vec3 alb = mix(baseG, tip, smoothstep(0.14, 0.92, vUv.y));
-          vec3 lit = alb * (uSunColor * 0.36 + uAmbSky * 0.70 + uAmbGround * 0.36);
+          vec3 tip = vHue > 0.62 ? mix(gTip, blossom, smoothstep(0.45, 0.95, vUv.y)) : gTip;
+          vec3 alb = mix(gBase, tip, smoothstep(0.08, 0.92, vUv.y));
+          vec3 V = normalize(uCamPos - vWorld);
+          float back = pow(saturate(dot(V, -uSunDir) * 0.5 + 0.5), 3.0);
+          vec3 lit = alb * (uSunColor * (0.34 + 0.16 * vGust) + uAmbSky * 0.76 + uAmbGround * 0.38);
+          lit += alb * vec3(1.0, 1.16, 0.36) * uSunColor * back * 0.24 * vUv.y;
           gl_FragColor = vec4(applyAtmosphere(lit, vWorld), 1.0);
         }
       `,
@@ -275,8 +309,8 @@ export class SkyIslands {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3();
     spots.forEach(([x, y, z], i) => {
       q.setFromAxisAngle(up, (i * 2.3999) % (Math.PI * 2));
-      const sc = 0.85 + (i % 5) * 0.24;
-      m4.compose(p.set(x, y - 0.14, z), q, s.set(sc, sc * 0.92, sc));
+      const sc = 0.88 + (i % 5) * 0.24;
+      m4.compose(p.set(x, y - 0.14, z), q, s.set(sc, sc * 0.95, sc));
       mesh.setMatrixAt(i, m4);
     });
     mesh.instanceMatrix.needsUpdate = true;
@@ -620,6 +654,7 @@ varying vec4 vCol;
 uniform float uTime;
 uniform sampler2DArray uMatC;
 uniform sampler2DArray uMatN;
+uniform sampler2D uStrokesTex;
 uniform vec3 uMean[8];
 ${NOISE}
 ${NOISE_TEX}
@@ -691,17 +726,25 @@ void main() {
   Mat rz = sampS(L_ROCK, uvz * 1.4, dxz * 1.4, dyz * 1.4);
   Mat ry = sampS(L_ROCK, P.xz / 8.5, dPx.xz / 8.5, dPy.xz / 8.5);
   float wsum = max(b.x + b.z, 1e-4);
-  // Lift dark shale slightly into sunlit warm grey-jade sandstone strata matching the ground cliffs
-  vec3 shaleC = (cx.c * b.x + cz.c * b.z) / wsum * vec3(2.15, 2.18, 2.12);
-  vec3 stoneC = (rx.c * b.x + rz.c * b.z) / wsum * vec3(0.76, 0.72, 0.64);
-  float unit = smoothstep(0.36, 0.64, ntex(vec2(bed * 0.28 + 4.0, 9.0)).g);
+  // Lift dark shale into warm weathered Zhangjiajie quartz-sandstone (break repetitive horizontal layer stripes!)
+  vec3 shaleC = (cx.c * b.x + cz.c * b.z) / wsum * vec3(2.02, 2.08, 2.04);
+  vec3 stoneC = (rx.c * b.x + rz.c * b.z) / wsum * vec3(0.82, 0.76, 0.66);
+  float unit = smoothstep(0.32, 0.66, ntex(vec2(bed * 0.16 + P.x * 0.08 + P.z * 0.08, 9.0)).g);
   vec3 wallC = mix(shaleC, stoneC, unit);
-  // warm/cool cliff strata variation
-  float band = 0.86 + 0.28 * ntex(vec2(bed * 2.2 + 7.0, 17.0)).b;
+  // Subtle laterally-broken bedding variation instead of loud cake stripes
+  float band = 0.95 + 0.10 * ntex(vec2(bed * 1.1 + P.x * 0.25, P.z * 0.25 + 17.0)).b;
   wallC *= band;
-  // lush moss & hanging turf creeping down upper cliff ledges
-  float moss = smoothstep(0.18, 0.62, N.y) * smoothstep(0.38, 0.72, nzB.r * 0.6 + nzA.b * 0.4);
-  wallC = mix(wallC, vec3(0.13, 0.28, 0.08), moss * 0.82);
+  // Crisp vertical quartz-sandstone columnar cracks, fissures & dark rain streaks running top-to-bottom!
+  float vCoord = dot(P.xz, vec2(0.76, 0.65));
+  float vCoord2 = dot(P.xz, vec2(-0.62, 0.78));
+  float crack1 = smoothstep(0.62, 0.88, ntex(vec2(vCoord * 1.65, P.y * 0.085)).r);
+  float crack2 = smoothstep(0.58, 0.86, ntex(vec2(vCoord2 * 3.85 + 11.0, P.y * 0.055)).g);
+  float rainStreak = ntex(vec2(vCoord * 2.4 + 4.0, P.y * 0.07)).a;
+  wallC *= mix(1.0, 0.46, max(crack1 * 0.65, crack2 * 0.52));
+  wallC *= mix(0.74, 1.08, smoothstep(0.28, 0.74, rainStreak));
+  // Lush clinging emerald cliff moss & hanging ferns on upper ledges and vertical ribs
+  float moss = smoothstep(0.08, 0.56, N.y) * smoothstep(0.32, 0.68, nzB.r * 0.55 + nzA.b * 0.45);
+  wallC = mix(wallC, meadowGreen(0.45 + 0.35 * nzB.g) * 0.85, moss * 0.86);
   vec3 rockC = mix(ry.c * vec3(0.66, 0.64, 0.58), wallC, saturate((b.x + b.z) * 1.25));
   float rockH = mix(ry.h, mix(cx.h, rx.h, unit), saturate((b.x + b.z) * 1.25));
   float rockR = 0.80;
@@ -710,14 +753,16 @@ void main() {
   rockC *= mix(1.0, 0.52, wetW);
   rockR = mix(rockR, 0.18, wetW);
 
-  // ---- top meadow (same stochastic L_GROUND + meadowTint + Xianxia blossom wash as ground)
+  // ---- top meadow (painted-valley-sunset brushwork + Xianxia blossom wash)
   Mat mg = samp(L_GROUND, P.xz / 2.6, dPx.xz / 2.6, dPy.xz / 2.6);
   Mat mg2 = sampS(L_GROUND, P.xz / 10.2 + 0.29, dPx.xz / 10.2, dPy.xz / 10.2);
   vec3 tint = meadowTint(P.xz, wetW);
+  float br = (texture(uStrokesTex, P.xz / 10.0).r - 0.5) * 0.6 + (texture(uStrokesTex, P.xz.yx / 34.0 + 0.37).r - 0.5) * 0.85;
+  vec3 paintedTop = meadowGreen(clamp(0.56 + br * 0.70, 0.0, 1.0)) * 1.15;
   vec3 gDetail = mix(mg.c / uMean[3], mg2.c / uMean[3], 0.45);
   float nearK = 1.0 - smoothstep(80.0, 260.0, dist);
-  vec3 meadowC = mix(tint * 1.30, tint * 0.82 * gDetail, nearK * 0.75 + 0.25);
-  float petalWash = smoothstep(0.42, 0.78, nzA.b * 0.65 + nzB.a * 0.35) * (1.0 - wetW) * 0.58;
+  vec3 meadowC = mix(mix(tint * 1.24, paintedTop, 0.58), paintedTop * 0.78 * gDetail, nearK * 0.72 + 0.22);
+  float petalWash = smoothstep(0.42, 0.78, nzA.b * 0.65 + nzB.a * 0.35) * (1.0 - wetW) * 0.54;
   vec3 petalTint = mix(vec3(0.95, 0.74, 0.82), vec3(0.98, 0.92, 0.74), smoothstep(0.35, 0.75, nzA.r));
   meadowC = mix(meadowC, petalTint, petalWash);
 

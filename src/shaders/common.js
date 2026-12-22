@@ -117,6 +117,12 @@ vec3 terrainN(vec2 xz, float lod){
 
 /** The meadow palette: shared by the terrain, the grass blades and the far-field flower tint. */
 export const MEADOW = /* glsl */`
+// Painterly three-stop meadow green ramp ported from painted-valley-sunset (cool blue-green shade -> sunlit yellow-green).
+vec3 meadowGreen(float tone){
+  vec3 c = mix(vec3(0.045, 0.235, 0.068), vec3(0.145, 0.445, 0.085), smoothstep(0.18, 0.50, tone));
+  return mix(c, vec3(0.30, 0.56, 0.12), smoothstep(0.56, 0.90, tone));
+}
+
 // Slow colour drift across the island: emerald hollows, sun-bleached crests.
 vec3 meadowTint(vec2 xz, float wet){
   float a = vnoise(xz * 0.0031 + 11.0);

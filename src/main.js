@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { U, World, ENV_ORDER, ENV_LABELS, applyEnv } from './core/ctx.js';
 import { Pipeline } from './core/pipeline.js';
 import { Terrain, makeNoiseTexture } from './world/terrain.js';
+import { createStrokes } from './world/strokes.js';
 import { Sky } from './world/sky.js';
 import { Backdrop } from './world/backdrop.js';
 import { Cranes } from './world/cranes.js';
@@ -96,6 +97,7 @@ async function boot() {
   applyEnv(ENV_ORDER[0]);
   const noise = makeNoiseTexture();
   U.uNoiseTex.value = noise.texture;
+  U.uStrokesTex.value = createStrokes(renderer);
   game.noise = noise;
   const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
   blank.needsUpdate = true;

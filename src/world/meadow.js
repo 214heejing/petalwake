@@ -8,7 +8,7 @@ import { U, World, shared } from '../core/ctx.js';
 import { NOISE, NOISE_TEX, ATMOSPHERE, CLOUD_SHADOW, TERRAIN_LOOKUP, MEADOW, WIND, SHADOW, STRIP, TOWN_SHADOW_V, TOWN_MASK_V } from '../shaders/common.js';
 import { SKY_UNIFORMS } from './sky.js';
 
-const SHARED = [...SKY_UNIFORMS, 'uTime', 'uHeightTex', 'uSplatTex', 'uLightTex', 'uWorld', 'uNoiseTex', 'uWakeTex', 'uWake', 'uWind', 'uShadowTex', 'uShadowMat', 'uShadowOn', 'uRider', 'uStripTex', 'uSnowline',
+const SHARED = [...SKY_UNIFORMS, 'uTime', 'uHeightTex', 'uSplatTex', 'uLightTex', 'uWorld', 'uNoiseTex', 'uStrokesTex', 'uWakeTex', 'uWake', 'uWind', 'uShadowTex', 'uShadowMat', 'uShadowOn', 'uRider', 'uStripTex', 'uSnowline',
   'uTownSh0', 'uTownSh1', 'uTownShM0', 'uTownShM1', 'uTownShP', 'uTownMask0', 'uTownMask1', 'uTownRect0', 'uTownRect1'];
 
 // ----------------------------------------------------------------------------------------
@@ -22,9 +22,9 @@ export const QUALITY = {
 
 function grassShells(q) {
   return [
-    { cell: 7, per: 176 * q, segs: 5, width: 0.021, height: 0.50, fade: [-1, 0, 11, 16], lean: 1.0, root: 1.0 },
-    { cell: 15, per: 42 * q, segs: 3, width: 0.046, height: 0.52, fade: [10, 15, 40, 52], lean: 1.0, root: 0.72 },
-    { cell: 34, per: 6.2 * q, segs: 2, width: 0.150, height: 0.56, fade: [38, 50, 118, 150], lean: 0.9, root: 0.30 },
+    { cell: 7, per: 176 * q, segs: 5, width: 0.025, height: 0.58, fade: [-1, 0, 11, 16], lean: 1.0, root: 1.0 },
+    { cell: 15, per: 42 * q, segs: 3, width: 0.056, height: 0.62, fade: [10, 15, 40, 52], lean: 1.0, root: 0.72 },
+    { cell: 34, per: 6.2 * q, segs: 2, width: 0.165, height: 0.68, fade: [38, 50, 118, 150], lean: 0.9, root: 0.30 },
   ];
 }
 // Flowers thin with distance as FLOWER_N0 * (FLOWER_D0 / d)^1.5 candidates per square metre, and
@@ -117,6 +117,7 @@ uniform float uSegs;
 uniform float uSnowline;
 uniform vec2 uBlade;    // width, height
 uniform float uLeanK;
+uniform sampler2D uStrokesTex;
 ${NOISE}
 ${NOISE_TEX}
 ${TERRAIN_LOOKUP}
@@ -152,13 +153,18 @@ void main(){
   // nothing to draw here (bare ground, or outside this shell): skip the wind and wake lookups
   if (fade <= 0.0){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
 
-  // clumps: neighbours share height and lean
+  // clumps & painted-valley brushstroke patches: deeper lush grass in some patches, sunlit short grass in others
   vec4 cl = hash42(floor(xz / 0.75));
   float wet = splat.b;
-  float hgt = uBlade.y * mix(0.50, 1.30, rnd.w) * mix(0.72, 1.28, cl.x) * mix(0.86, 1.22, wet) * (0.55 + 0.45 * cover);
+  float patchT = (textureLod(uStrokesTex, xz.yx / 27.0 + 0.37, 0.0).r - 0.5) * 0.7 + (textureLod(uStrokesTex, xz / 95.0 + 0.11, 0.0).r - 0.5) * 0.9;
+  float dab = (textureLod(uStrokesTex, xz / 6.0, 0.0).r - 0.5) * 0.5 + patchT;
+  bool stalk = rnd.w > 0.945;
+  float hgt = uBlade.y * mix(0.55, 1.32, rnd.w) * mix(0.75, 1.25, cl.x) * mix(0.86, 1.24, wet) * (0.58 + 0.42 * cover);
+  hgt *= mix(1.30, 0.80, clamp(0.5 + patchT * 1.4, 0.0, 1.0));
+  if (stalk) hgt *= 1.42;
   // flowers shade out the grass a little so the heads stand proud
-  hgt *= 1.0 - 0.22 * splat.r;
-  float wid = uBlade.x * mix(0.7, 1.25, rnd.x);
+  hgt *= 1.0 - 0.18 * splat.r;
+  float wid = uBlade.x * mix(0.72, 1.28, rnd.x) * (stalk ? 0.62 : 1.0);
 
   // ---- wind + wake
   float gust = windGust(xz, uTime);
@@ -198,9 +204,15 @@ void main(){
 
   vWorld = P;
   vNormal = n;
-  vInfo = vec4(t, rnd.w, gust, light.r);
+  vInfo = vec4(t, stalk ? 1.5 : rnd.w, gust, light.r);
+  // Painterly blade tone from painted-valley-sunset: cool blue-green shadows vs sunlit yellow-green strokes
+  float tone = 0.56 + dab * 0.72 + (cl.w - 0.5) * 0.14 + (t - 0.55) * 0.14 + 0.12 * gust;
+  tone += rnd.z < 0.08 ? -0.24 : (rnd.z > 0.93 ? 0.18 : 0.0);
+  vec3 painted = meadowGreen(tone) * mix(vec3(1.0), meadowTint(xz, wet) * 2.1, 0.42);
+  // Some clumps are warmer/yellower, some cooler/bluer
+  painted *= mix(vec3(1.08, 1.0, 0.84), vec3(0.90, 1.0, 1.10), cl.y);
   // on cliff ledges the sward is short, wind-burnt and darker (matches the far-field ground)
-  vTint = mix(meadowTint(xz, wet), vec3(0.135, 0.170, 0.060), smoothstep(0.25, 0.8, light.a) * 0.62) * mix(0.88, 1.14, cl.w);
+  vTint = mix(painted, vec3(0.135, 0.170, 0.060), smoothstep(0.25, 0.8, light.a) * 0.55) * mix(0.90, 1.12, cl.w);
   vAux = vec2(light.g, min(wk.z, 1.0));
   gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.0);
 }
@@ -225,26 +237,29 @@ void main(){
   vec3 V = normalize(uCamPos - vWorld);
   vec3 N = normalize(vNormal);
   if (dot(N, V) < 0.0) N = -N;
-  // colour runs from shaded thatch at the root to sun-bleached tips. In the sparse far shells a
-  // blade stands in for a whole tuft, so it carries the canopy colour nearly root to tip.
-  vec3 rootC = vTint * mix(1.05, 0.42, uRoot);
-  vec3 tipC = vTint * mix(1.30, 1.62, uRoot) + vec3(0.050, 0.060, 0.004) * uRoot;
-  vec3 alb = mix(rootC, tipC, pow(t, 1.25)) * mix(0.84, 1.16, vInfo.y);
-  alb = mix(alb, vec3(0.50, 0.46, 0.20), smoothstep(0.80, 1.0, t) * 0.30 * vInfo.y);   // seed-head straw
+  // colour runs from cool blue-green shaded roots to sunlit painterly tips
+  bool isStalk = vInfo.y > 1.2;
+  float seedR = isStalk ? 0.95 : vInfo.y;
+  vec3 rootC = vTint * mix(0.92, 0.34, uRoot) * vec3(0.85, 0.98, 1.06);
+  vec3 tipC = vTint * mix(1.22, 1.56, uRoot) + vec3(0.055, 0.072, 0.008) * uRoot;
+  vec3 alb = mix(rootC, tipC, pow(t, 1.18)) * mix(0.86, 1.16, seedR);
+  // occasional golden seed-head stalks standing proud of the painted meadow
+  if (isStalk) alb = mix(alb, vec3(0.54, 0.50, 0.19), smoothstep(0.68, 0.86, t));
+  else alb = mix(alb, vec3(0.50, 0.46, 0.20), smoothstep(0.82, 1.0, t) * 0.24 * seedR);
 
   float sh = vInfo.w * cloudShadow(vWorld.xz, uTime) * riderShadow(vWorld);
   float ndl = dot(N, uSunDir);
   float dif = saturate(ndl * 0.55 + 0.45);
-  // light pouring through the blades when you look toward the sun
-  float back = pow(saturate(dot(V, -uSunDir) * 0.5 + 0.5), 4.0);
-  vec3 trans = vTint * vec3(2.3, 2.5, 0.75) * back * (0.25 + 0.75 * t);
-  float ao = mix(mix(0.85, 0.24, uRoot), 1.0, smoothstep(0.0, 0.75, t)) * vAux.x;
-  vec3 col = alb * (uSunColor * dif * sh * mix(mix(0.95, 0.55, uRoot), 1.0, t)) + trans * uSunColor * sh * 0.33;
+  // warm yellow-green light pouring through the blades when looking toward the sun (painted-valley-sunset LEAF_LIGHT)
+  float back = pow(saturate(dot(V, -uSunDir) * 0.5 + 0.5), 3.2);
+  vec3 trans = vTint * vec3(1.0, 1.16, 0.36) * 1.9 * back * (0.28 + 0.72 * t);
+  float ao = mix(mix(0.82, 0.24, uRoot), 1.0, smoothstep(0.0, 0.72, t)) * vAux.x;
+  vec3 col = alb * (uSunColor * dif * sh * mix(mix(0.92, 0.52, uRoot), 1.0, t)) + trans * uSunColor * sh * 0.42;
   col += alb * mix(uAmbGround, uAmbSky, N.y * 0.5 + 0.5) * ao;
-  // glossy sheen that rides the gust fronts
+  // glossy sheen that rides the wind gust waves
   vec3 H = normalize(uSunDir + V);
-  float spec = pow(saturate(dot(N, H)), 26.0) * (0.10 + 0.34 * vInfo.z) * smoothstep(0.15, 0.7, t);
-  col += uSunColor * spec * sh * 0.22;
+  float spec = pow(saturate(dot(N, H)), 24.0) * (0.12 + 0.40 * vInfo.z) * smoothstep(0.12, 0.68, t);
+  col += uSunColor * spec * sh * 0.28;
   col = applyAtmosphere(col, vWorld);
   gl_FragColor = vec4(col, 1.0);
 }

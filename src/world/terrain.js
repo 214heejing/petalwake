@@ -273,7 +273,7 @@ export class Terrain {
 
     this.material = new THREE.ShaderMaterial({
       uniforms: {
-        ...shared(...SKY_UNIFORMS, 'uTime', 'uHeightTex', 'uSplatTex', 'uLightTex', 'uTintTex', 'uWorld', 'uNoiseTex', 'uShadowTex', 'uShadowMat', 'uShadowOn', 'uWakeTex', 'uWake', 'uStripTex', 'uSnowline',
+        ...shared(...SKY_UNIFORMS, 'uTime', 'uHeightTex', 'uSplatTex', 'uLightTex', 'uTintTex', 'uWorld', 'uNoiseTex', 'uStrokesTex', 'uShadowTex', 'uShadowMat', 'uShadowOn', 'uWakeTex', 'uWake', 'uStripTex', 'uSnowline',
           'uTownSh0', 'uTownSh1', 'uTownShM0', 'uTownShM1', 'uTownShP', 'uTownMask0', 'uTownMask1', 'uTownRect0', 'uTownRect1'),
         uGrid: { value: GRID },
         uLodRange: { value: this.lodRange },
@@ -410,6 +410,7 @@ uniform vec2 uGrassFade;
 uniform float uClipY;      // 1 in the water-reflection pass: drop everything below sea level
 uniform float uSnowline;
 uniform sampler2D uTintTex;
+uniform sampler2D uStrokesTex;
 ${NOISE}
 ${NOISE_TEX}
 ${ATMOSPHERE}
@@ -515,13 +516,26 @@ void main(){
   // grass clinging to steep ground and ledges is short, wind-burnt and darker
   float steepK = max(smoothstep(0.06, 0.24, slope), smoothstep(0.25, 0.8, cliffy) * 0.85);
   tint = mix(tint, vec3(0.135, 0.170, 0.060), steepK * 0.7);
-  vec3 swardFar = tint * 1.22 + vec3(0.010, 0.026, 0.0);
+  vec3 swardFar = tint * 1.20 + vec3(0.010, 0.028, 0.0);
   vec3 swardNear = tint * 0.62 * gDetail;
-  // seen from afar the sward is tussocks, hollows and wind-combed patches, not a flat wash
+  // Painted-valley-sunset multi-scale brushwork patches & cool/warm grass dabs
+  float stNear = (texture(uStrokesTex, P.xz / 6.0).r - 0.5) * 0.55 * nearK;
+  float stMid = (texture(uStrokesTex, P.xz.yx / 27.0 + 0.37).r - 0.5) * 0.72;
+  float stFar = (texture(uStrokesTex, P.xz / 95.0 + 0.11).r - 0.5) * 0.85;
+  float brush = stNear + stMid + stFar;
   float mott = ntexA(P.xz * 0.55).r * 0.5 + nzA.b * 0.3 + nzB.a * 0.2;
-  swardFar *= 0.70 + 0.62 * mott;
-  swardFar = mix(swardFar, swardFar * vec3(1.18, 1.10, 0.72), smoothstep(0.55, 0.85, ntex(P.xz * 0.12 + 7.0).g) * 0.5);
-  vec3 meadow = mix(swardFar * mix(vec3(1.0), gDetail, 0.35), swardNear, nearK);
+  float pTone = clamp(0.54 + brush * 0.65 + (mott - 0.5) * 0.45 + (wet * 0.08), 0.0, 1.0);
+  vec3 paintedG = meadowGreen(pTone);
+  swardFar = mix(swardFar * (0.72 + 0.58 * mott), paintedG * 1.12, 0.52 * (1.0 - steepK * 0.7));
+  swardFar = mix(swardFar, swardFar * vec3(1.18, 1.10, 0.74), smoothstep(0.55, 0.85, ntex(P.xz * 0.12 + 7.0).g) * 0.42);
+  // Subtle contour brushwork lines sweeping across far grassy slopes
+  float cCoord = (P.y + 7.0 * ntexA(P.xz * 0.38).g) / 11.0;
+  float cW = max(fwidth(cCoord), 1e-4);
+  float cLine = (1.0 - smoothstep(1.2, 2.8, abs(fract(cCoord) - 0.5) / cW)) * smoothstep(90.0, 220.0, dist) * (1.0 - smoothstep(1800.0, 3600.0, dist));
+  float cHere = smoothstep(0.46, 0.56, ntexA(P.xz * 0.28 + floor(cCoord) * 0.37).b) * (1.0 - steepK);
+  swardFar = mix(swardFar, fract(floor(cCoord) * 0.618) < 0.6 ? vec3(0.32, 0.48, 0.16) : swardFar * vec3(0.68, 0.84, 0.90), cLine * cHere * 0.32);
+  swardNear = mix(swardNear, paintedG * 0.68 * gDetail, 0.38);
+  vec3 meadow = mix(swardFar * mix(vec3(1.0), gDetail, 0.32), swardNear, nearK);
   // far-field flowers: confetti that resolves into a wash of colour
   float speck = smoothstep(0.42, 0.62, nzB.b * 0.65 + nzC.a * 0.35);
   // head-on you see the grass between the flowers; at a glancing angle the heads close ranks

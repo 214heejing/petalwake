@@ -52,6 +52,7 @@ export const U = {
 
   // detail noise + material textures
   uNoiseTex: { value: null },
+  uStrokesTex: { value: null },
 };
 
 export const World = {
