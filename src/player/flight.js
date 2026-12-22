@@ -51,6 +51,7 @@ export class Flight {
     this.bobV = 0;
     this.touchdown = 0;  // set for one step when a dive lands: how hard (m/s)
     this.solid = null;   // { heightAt(x, z) }: tops of buildings (world metres), -1e9 where there are none
+    this.skySolids = null; // Phase 2 hook: 3D floating sky-island collision volumes
     this.auto = null;    // { step(dt, time, flight), quiet? }: something else is flying the broom
     this._sink = 0;
     this._air = false;
@@ -327,8 +328,8 @@ export class Flight {
     } else {
       this.holdAgl = -1;
     }
-    // soft ceiling
-    const ceil = clamp((this.pos.y - 820) / 160, 0, 1);
+    // soft ceiling (follows World.ceil so 10 km + high floating islands are reachable)
+    const ceil = clamp((this.pos.y - (World.ceil || 1350)) / 180, 0, 1);
     if (ceil > 0 && this.pitch > 0) this.pitch = damp(this.pitch, 0, 3 * ceil, dt);
     this.pitch = clamp(this.pitch, -1.40, 1.15);
 
@@ -345,6 +346,7 @@ export class Flight {
     this.speed += ((target - this.speed) * (input.brake ? 1.3 : 0.55) + grav) * dt;
     this.speed = clamp(this.speed, VMIN, VMAX);
     if (wantBoost) this.gust = Math.max(0, this.gust - dt * 0.16);
+    else this.gust = Math.min(1, this.gust + dt * 0.14); // passive recharge in sightseeing mode
 
     // ---- move
     this._dir();

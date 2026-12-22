@@ -28,7 +28,7 @@ export class Kickflip {
     this.game = game;
     this.store = store;
     this.hud = hud;
-    this.unlocked = !!store.get('kickflip.v1', false);
+    this.unlocked = true; // pure sightseeing mode: always unlocked without wind seeds
     this.t = -1;              // seconds into the roll (-1: not rolling)
     this.cool = 0;
     this.after = 1e9;         // seconds since it finished (the broom is still settling)

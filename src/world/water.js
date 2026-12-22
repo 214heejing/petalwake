@@ -178,7 +178,7 @@ export class Water {
     const w = Math.max(8, size.x >> 1), h = Math.max(8, size.y >> 1);
     if (this.reflRT.width !== w || this.reflRT.height !== h) this.reflRT.setSize(w, h);
     // under water or far above there is nothing worth mirroring
-    if (camera.position.y < 0.2 || camera.position.y > 900) { this.reflOn.value = 0; return; }
+    if (camera.position.y < 0.2 || camera.position.y > 1450) { this.reflOn.value = 0; return; }
     const vc = this.reflCam;
     vc.fov = camera.fov; vc.aspect = camera.aspect; vc.near = camera.near; vc.far = camera.far;
     vc.updateProjectionMatrix();

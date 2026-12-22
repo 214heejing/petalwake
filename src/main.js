@@ -1,9 +1,11 @@
 // Petalwake — boot, frame loop, game state, debug hooks.
 import * as THREE from 'three';
-import { U, World, applyEnv } from './core/ctx.js';
+import { U, World, ENV_ORDER, ENV_LABELS, applyEnv } from './core/ctx.js';
 import { Pipeline } from './core/pipeline.js';
 import { Terrain, makeNoiseTexture } from './world/terrain.js';
 import { Sky } from './world/sky.js';
+import { Backdrop } from './world/backdrop.js';
+import { Cranes } from './world/cranes.js';
 import { Water } from './world/water.js';
 import { CloudBaker } from './world/clouds.js';
 import { Meadow } from './world/meadow.js';
@@ -15,11 +17,9 @@ import { Wake } from './fx/wake.js';
 import { VortexWake } from './fx/vortex.js';
 import { Strip } from './fx/strip.js';
 import { WindFX } from './fx/windfx.js';
-import { Seeds } from './world/seeds.js';
 import { River } from './world/river.js';
 import { Props } from './world/props.js';
 import { Town } from './world/town.js';
-import { Places } from './world/places.js';
 import { Sound } from './audio/audio.js';
 import { Gameplay } from './game/index.js';
 
@@ -45,7 +45,7 @@ const pipeline = new Pipeline(renderer);
 if (!pipeline.reversed) { camera.near = 1.2; camera.far = 40000; camera.updateProjectionMatrix(); }
 const game = {
   renderer, camera, world, pipeline, U, World,
-  time: 0, paused: false, ready: false, state: 'title', fov: 64,
+  time: 0, paused: false, ready: false, state: 'title', fov: 64, envIndex: 0,
 };
 window.PW = game;
 
@@ -76,10 +76,22 @@ function setLoad(frac, msg) {
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+function setEnv(name, silent = false) {
+  const idx = ENV_ORDER.indexOf(name);
+  if (idx < 0) return;
+  game.envIndex = idx;
+  applyEnv(name);
+  if (game.sky) pipeline.overlay.environment = game.sky.bakeEnvironment(renderer);
+  const el = $('envName');
+  if (el) el.textContent = ENV_LABELS[name];
+  if (!silent) toast(ENV_LABELS[name]);
+}
+game.setEnv = setEnv;
+
 // ---------------------------------------------------------------------------------- boot
 async function boot() {
   $('title').classList.add('loading');
-  applyEnv('afternoon');
+  applyEnv(ENV_ORDER[0]);
   const noise = makeNoiseTexture();
   U.uNoiseTex.value = noise.texture;
   game.noise = noise;
@@ -93,25 +105,26 @@ async function boot() {
   U.uTownMask0.value = blank;
   U.uTownMask1.value = blank;
 
-  setLoad(0.08, 'raising the island…');
+  setLoad(0.08, '正在抬升十里仙山…');
   const riderLoad = Rider.load(renderer);
   const propsLoad = Props.load();
-  const townLoad = Town.load(renderer);
   const terrain = (game.terrain = await Terrain.load(renderer));
   terrain.mainView.mesh.renderOrder = 500;
   world.add(terrain.mainView.mesh);
   await tick();
 
-  setLoad(0.4, 'sowing the meadows…');
+  setLoad(0.4, '正在铺展桃李花甸…');
   const meadow = (game.meadow = new Meadow(terrain, params.get('q') || 'high'));
   world.add(meadow.group);
 
   const sky = (game.sky = new Sky());
   world.add(sky.mesh);
+  const backdrop = (game.backdrop = new Backdrop());
+  world.add(backdrop.mesh);
   const clouds = (game.clouds = new CloudBaker(renderer));
   clouds.begin();
   while (!clouds.done) {
-    setLoad(0.45 + 0.4 * clouds.step(2), 'painting the sky…');
+    setLoad(0.45 + 0.4 * clouds.step(2), '正在绘就万里云海…');
     await tick();
   }
   sky.cloudTex.value = clouds.texture;
@@ -127,16 +140,26 @@ async function boot() {
   const props = (game.props = await propsLoad);
   world.add(props.group);
   if (props.overlay) pipeline.overlay.add(props.overlay);
-  // the towns: buildings, their landing pads, and what the broom bumps into
-  const town = (game.town = await townLoad);
-  world.add(town.group);
-  town.bakeShadows();
-  // hidden places and their treasures (their models load later, as the rider comes near)
-  const places = (game.places = await Places.load(renderer, terrain));
-  world.add(places.group);
-  pipeline.overlay.add(places.overlay);
 
-  setLoad(0.9, 'waking the broom…');
+  // Gate old European town assets until Phase 3 Chinese towns are built & packed
+  let town;
+  if (terrain.meta.chineseTowns) {
+    town = await Town.load(renderer);
+    world.add(town.group);
+    town.bakeShadows();
+  } else {
+    town = {
+      pads: [], towns: [], group: new THREE.Group(),
+      update() {}, ambient() {}, bakeShadows() {},
+      nameAt() { return ''; }, heightAt() { return -1e9; },
+    };
+  }
+  game.town = town;
+
+  const cranes = (game.cranes = new Cranes());
+  world.add(cranes.mesh);
+
+  setLoad(0.9, '正在唤醒御风灵器…');
   const rider = (game.rider = await riderLoad);
   pipeline.overlay.add(rider.group, rider.lights);
   pipeline.overlay.environment = sky.bakeEnvironment(renderer);
@@ -148,26 +171,23 @@ async function boot() {
   fx.vortex = vortex;
   fx.strip = game.strip;
   pipeline.overlay.add(fx.group);
-  // the shore: tide lines, what clings to the rocks, and the crabs. Decoration only, so it is loaded
-  // on its own: if the module or its assets fail, the game goes on without it.
-  const shore = (game.shore = await import('./world/shore.js').then((m) => m.Shore.load(renderer, terrain)).catch((e) => (console.error(e), null)));
-  if (shore) world.add(shore.attach({ camera, fx, water, town, overlay: pipeline.overlay }).group);
-  const seeds = (game.seeds = new Seeds(terrain, terrain.meta));
-  pipeline.overlay.add(seeds.group);
-  $('seedTotal').textContent = seeds.total;
+  game.shore = null;
   game.sound = new Sound();
 
   game.input = new Input(canvas);
   const flight = (game.flight = new Flight(terrain));
   flight.river = river;
   flight.props = props;
-  places.bind(game);                         // journal, pickups, and the broom bumps into their pieces too
   fx.river = river;
-  { const c = titleCircuit(); flight.place(c.x - c.r, c.z, c.agl, 0); }
+  const c = titleCircuit();
+  flight.place(c.x, c.z, c.agl, c.yaw);
   game.chase = new ChaseCamera(camera, flight);
-  game.chase.mode = 2;                       // the title screen watches from further back
+  game.chase.mode = 2;
   game.chase.dist = 14; game.chase.height = 4.2;
-  game.gameplay = new Gameplay(game);        // landing pads, deliveries, the kickflip (asleep until game.town exists)
+  game.gameplay = new Gameplay(game);
+
+  const envParam = params.get('env');
+  if (envParam && ENV_ORDER.includes(envParam)) setEnv(envParam, true);
 
   resize();
   setLoad(1);
@@ -188,11 +208,15 @@ function start() {
   game.state = 'play';
   game.input.enabled = true;
   game.chase.mode = 0;
-  game.chase.orbit = 0;                      // (the title's sidelong view swings round behind her)
+  game.chase.orbit = 0;
+  const c = titleCircuit();
+  if (params.has('play')) {
+    game.flight.place(c.x, c.z, c.agl, c.yaw);
+    game.chase.snap();
+  }
   game.sound.start();
   $('title').classList.add('gone');
   $('hud').hidden = false;
-  // (where the lock is refused - an embedded frame, say - the keyboard still flies the broom)
   canvas.requestPointerLock?.()?.catch?.(() => {});
 }
 
@@ -231,10 +255,11 @@ function frame(now) {
   render(dt);
 }
 
-/** Where the title screen's broom circles: round the main town when there is one. */
+/** Framing position overlooking「太白玄峰」central snow peak and the「青云灵潭」plunge-pool valley. */
 function titleCircuit() {
-  const t = (game.terrain.meta.towns || []).find((q) => q.id === 'larkhaven');
-  return t && game.town && game.town.towns.length ? { x: t.x, z: t.z + 30, r: 235, agl: 30 } : { x: 120, z: -820, r: 420, agl: 9 };
+  const m = game.terrain?.meta;
+  const mt = m?.mountain || [120, -280];
+  return { x: mt[0] - 680, z: mt[1] + 2050, r: 980, agl: 195, yaw: 20 };
 }
 
 /** Title screen: the broom flies itself in a lazy circuit over the meadows. */
@@ -288,29 +313,19 @@ function advance(dt, ctl) {
     game.fov = r[5] || 60;
   }
   fx.update(dt, t, flight, camera, rider.sunVis, pipeline.size, pipeline.reversed);
-  // trails off the two edges of the bristle head
+  // trails off the rider (supports optional Codex hook rider.getTrailAnchors)
   rider.group.updateMatrixWorld(true);
-  _bl.set(-0.17, -0.02, 1.16).applyMatrix4(rider.group.matrixWorld);
-  _br.set(0.17, -0.02, 1.16).applyMatrix4(rider.group.matrixWorld);
+  if (typeof rider.getTrailAnchors === 'function') {
+    rider.getTrailAnchors(_bl, _br);
+  } else {
+    _bl.set(-0.17, -0.02, 1.16).applyMatrix4(rider.group.matrixWorld);
+    _br.set(0.17, -0.02, 1.16).applyMatrix4(rider.group.matrixWorld);
+  }
   const trail = THREE.MathUtils.clamp((flight.speed - 34) / 26, 0, 1) * 0.42 + flight.boosting * 0.5;
   fx.updateRibbons(dt, _bl, _br, camera.position, trail);
   game.river.update(dt, fx.sprites, camera.position, fx.sunTint(rider.sunVis));
-  // wind seeds
-  const got = game.seeds.update(dt, flight.pos);
-  if (got) {
-    const n = game.seeds.count, total = game.seeds.total;
-    game.sound.chime(n - 1);
-    terrain.splatAt(got.x, got.z, _sp);
-    fx.burst(got.x, got.y, got.z, 90, _sp[1], 0.3 + 0.7 * rider.sunVis, 9);
-    flight.gust = Math.min(1, flight.gust + 0.4);
-    $('seedCount').textContent = n;
-    if (n === total) toast('every seed caught — the whole island is on the wind');
-    else if (n === 1) toast('a wind seed — there are more out there');
-    else if (n % 6 === 0) toast(`${total - n} seeds still adrift`);
-  }
-  game.places.update(dt, flight, t);
+  game.cranes?.update(t);
   game.town.ambient(dt, fx, camera);
-  game.shore?.update(dt, flight, t);
   U.uRider.value.set(flight.pos.x, flight.pos.y, flight.pos.z, flight.speed);
   U.uRiderVel.value.copy(flight.vel);
   pipeline.params.speed = THREE.MathUtils.clamp((flight.speed - 30) / 45, 0, 1);
@@ -323,10 +338,15 @@ function step(dt) {
   const { input, chase } = game;
   input.update(dt);
   if (game.state === 'play') {
-    if (input.take('KeyC')) toast(`camera · ${chase.next()}`);
-    if (input.take('KeyI')) { input.invert = !input.invert; toast(input.invert ? 'pitch inverted' : 'pitch normal'); }
+    if (input.take('KeyC')) toast(`机位 · ${chase.next()}`);
+    if (input.take('KeyI')) { input.invert = !input.invert; toast(input.invert ? '俯仰反转' : '俯仰正常'); }
     if (input.take('KeyP')) $('hud').classList.toggle('quiet');
-    if (input.take('KeyM')) toast(game.sound.toggleMute() ? 'sound off' : 'sound on');
+    if (input.take('KeyM')) toast(game.sound.toggleMute() ? '静音' : '开启声音');
+    if (input.take('KeyT')) setEnv(ENV_ORDER[(game.envIndex + 1) % ENV_ORDER.length]);
+    if (input.take('Digit1')) setEnv(ENV_ORDER[0]);
+    if (input.take('Digit2')) setEnv(ENV_ORDER[1]);
+    if (input.take('Digit3')) setEnv(ENV_ORDER[2]);
+    if (input.take('Digit4')) setEnv(ENV_ORDER[3]);
   }
   advance(dt, game.override || (game.state === 'play' ? input : autopilot()));
   applyFov();
@@ -342,6 +362,7 @@ function render(dt) {
   U.uCamPos.value.copy(camera.position);
   game.rider.renderShadow(pipeline.reversed);
   game.water.renderReflection(camera, pipeline.size);
+  game.backdrop?.update(camera);
   game.terrain.select(game.terrain.mainView, camera);
   game.meadow.update(camera);
   game.town.update(dt, U.uTime.value, camera);
@@ -380,24 +401,26 @@ function placeName() {
   const ground = T.heightAt(p.x, p.z);
   const town = game.town.nameAt(p.x, p.z);
   if (town) return town;
-  if (Math.hypot(p.x - m.peak[0], p.z - m.peak[2]) < 240 && p.y > m.peak[1] - 110) return "Wren's Crown";
-  for (let i = 0; i < m.fjord.length - 1; i++) {
-    const a = m.fjord[i], b = m.fjord[i + 1];
-    const dx = b[0] - a[0], dz = b[1] - a[1];
-    const t = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.z - a[1]) * dz) / (dx * dx + dz * dz)));
-    if (Math.hypot(p.x - a[0] - dx * t, p.z - a[1] - dz * t) < a[2] + 30 && p.y < 170) return 'Hollowmere Sound';
+  if (m.peak && Math.hypot(p.x - m.peak[0], p.z - m.peak[2]) < 480 && p.y > m.peak[1] - 240) return '玄峰雪巅';
+  if (Math.hypot(p.x + 520, p.z - 680) < 260) return '青云灵潭';
+  if (Math.hypot(p.x - 1480, p.z - 420) < 230) return '飞霞潭';
+  if (m.fjord) {
+    for (let i = 0; i < m.fjord.length - 1; i++) {
+      const a = m.fjord[i], b = m.fjord[i + 1];
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.z - a[1]) * dz) / (dx * dx + dz * dz)));
+      if (Math.hypot(p.x - a[0] - dx * t, p.z - a[1] - dz * t) < a[2] + 55 && p.y < 260) return '雪涧峡湾';
+    }
   }
   if (ground < 0.5) {
-    if (Math.hypot(p.x - m.lagoon[0], p.z - m.lagoon[1]) < m.lagoon[2] + 120) return 'Lace Bay';
-    for (const s of m.stacks) if (Math.hypot(p.x - s[0], p.z - s[1]) < 190) return 'The Sisters';
-    return p.z < -900 ? 'The Shale Coast' : 'The Open Blue';
+    if (m.lagoon && Math.hypot(p.x - m.lagoon[0], p.z - m.lagoon[1]) < m.lagoon[2] + 220) return '沧澜湾';
+    return p.z < -1500 ? '北海苍涛' : '东海云涛';
   }
-  if (Math.hypot(p.x - m.mountain[0], p.z - m.mountain[1]) < 950 && ground > 165) return 'Mount Wren';
-  if (ground < 5) return 'Longstrand';
-  if (p.x < -950 && p.z < -500) return 'Lantern Head';
-  if (p.z < -330) return 'Cosmos Down';
-  if (p.x < -700) return 'The Westbowl';
-  return 'Southmeadow';
+  if (m.mountain && Math.hypot(p.x - m.mountain[0], p.z - m.mountain[1]) < 1550 && ground > 290) return '太白玄峰';
+  if (p.z < -1400) return '听松北崖';
+  if (p.x < -1200) return '西岭桃源';
+  if (p.x > 1600) return '青松东麓';
+  return '桃源花海';
 }
 function hud(dt) {
   if (toastTimer > 0 && (toastTimer -= dt) <= 0) $('toast').classList.remove('show');
@@ -406,26 +429,22 @@ function hud(dt) {
   const step = hudAcc;
   hudAcc = 0;
   const f = game.flight;
-  $('speed').textContent = Math.round(f.speed * 3.6);
-  $('gustFill').style.width = `${Math.round(f.gust * 100)}%`;
-  // compass to the nearest seed, relative to our heading
-  const near = game.seeds.nearest(f.pos);
-  const comp = $('compass');
-  if (near) {
-    const brg = Math.atan2(near.seed.x - f.pos.x, -(near.seed.z - f.pos.z)) - f.yaw;
-    comp.firstElementChild.style.transform = `rotate(${(brg * 180) / Math.PI}deg)`;
-    $('seedDist').textContent = `${Math.round(near.dist / 10) * 10} m`;
-  } else comp.style.display = 'none';
+  const speedEl = $('speed');
+  if (speedEl) speedEl.textContent = Math.round(f.speed * 3.6);
+  const gustEl = $('gustFill');
+  if (gustEl) gustEl.style.width = `${Math.round(f.gust * 100)}%`;
   // place names: announce a new region once we have clearly settled into it
   if (game.state === 'play') {
     const name = placeName();
     if (name !== placeNow) { placeNow = name; placeHold = 0; }
     placeHold += step;
-    if (placeHold > 1.2 && placeShown !== placeNow) {
+    if (placeHold > 1.0 && placeShown !== placeNow) {
       placeShown = placeNow;
       const el = $('place');
-      el.classList.remove('show');
-      setTimeout(() => { el.textContent = placeShown; el.classList.add('show'); }, 350);
+      if (el) {
+        el.classList.remove('show');
+        setTimeout(() => { el.textContent = placeShown; el.classList.add('show'); }, 300);
+      }
     }
   }
 }

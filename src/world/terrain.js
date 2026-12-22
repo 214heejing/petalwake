@@ -4,14 +4,11 @@ import { U, World, shared } from '../core/ctx.js';
 import { NOISE, NOISE_TEX, ATMOSPHERE, CLOUD_SHADOW, TERRAIN_LOOKUP, MEADOW, SHADOW, STRIP, TOWN_SHADOW, TOWN_MASK } from '../shaders/common.js';
 import { SKY_UNIFORMS } from './sky.js';
 
-// CDLOD. For seams to stay closed, level L may only begin morphing beyond the farthest point any
-// level L-1 node can reach: RANGE + LEAF * 2 * sqrt(2) <= 2 * MORPH0 * RANGE. With these numbers
-// 150 + 67.9 = 217.9 <= 222.
+// CDLOD. leaf and lodRange are scaled per world size in the constructor so seams stay closed:
+// RANGE + LEAF * 2 * sqrt(2) <= 2 * MORPH0 * RANGE.
 const GRID = 16;          // cells per node side
-const LEAF = 24;          // metres, leaf node size (1.5 m cells)
-const LOD_RANGE = 150;    // metres: reach of the finest level
 const MORPH0 = 0.74, MORPH1 = 0.97;
-const MAX_NODES = 2600;
+const MAX_NODES = 3200;
 
 // createImageBitmap decodes off the main thread and, unlike img.decode(), does not wait on the
 // page's rendering loop (which stalls in a hidden or throttled tab)
@@ -129,8 +126,13 @@ export class Terrain {
     const N = (this.N = meta.n);
     World.size = meta.world;
     World.half = meta.world / 2;
+    World.snowline = meta.snowline || 420;
     World.meta = meta;
     this.cell = meta.cell;
+    // keep n0 = 256 (exact power of 2): 40 m leaves for a 10240 m world, 24 m for 6144 m
+    this.leaf = meta.world / 256;
+    this.lodRange = Math.ceil(((this.leaf * 2 * Math.SQRT2) / (2 * MORPH0 - 1)) * 1.08);
+    U.uSnowline.value = World.snowline;
 
     // ---- heights
     const h = (this.h = new Float32Array(N * N));
@@ -155,7 +157,7 @@ export class Terrain {
     U.uSplatTex.value = this.splatTex;
     U.uLightTex.value = this.lightTex;
     U.uTintTex.value = this.tintTex;
-    U.uWorld.value.set(meta.world, 1 / meta.world, 1 / N, Math.log2((LEAF / GRID) / meta.cell));
+    U.uWorld.value.set(meta.world, 1 / meta.world, 1 / N, Math.log2((this.leaf / GRID) / meta.cell));
     U.uSunDir.value.fromArray(meta.sun).normalize();
 
     this._buildMinMax();
@@ -223,10 +225,10 @@ export class Terrain {
   // ------------------------------------------------------------------ quadtree
   _buildMinMax() {
     const N = this.N, cell = this.cell;
-    const n0 = Math.round(World.size / LEAF);
+    const n0 = Math.round(World.size / this.leaf);
     this.levels = Math.round(Math.log2(n0)) + 1;
     this.mm = [];
-    const per = LEAF / cell; // samples per leaf side
+    const per = this.leaf / cell; // samples per leaf side
     const mn0 = new Float32Array(n0 * n0), mx0 = new Float32Array(n0 * n0);
     for (let nz = 0; nz < n0; nz++) {
       for (let nx = 0; nx < n0; nx++) {
@@ -270,10 +272,10 @@ export class Terrain {
 
     this.material = new THREE.ShaderMaterial({
       uniforms: {
-        ...shared(...SKY_UNIFORMS, 'uTime', 'uHeightTex', 'uSplatTex', 'uLightTex', 'uTintTex', 'uWorld', 'uNoiseTex', 'uShadowTex', 'uShadowMat', 'uShadowOn', 'uWakeTex', 'uWake', 'uStripTex',
+        ...shared(...SKY_UNIFORMS, 'uTime', 'uHeightTex', 'uSplatTex', 'uLightTex', 'uTintTex', 'uWorld', 'uNoiseTex', 'uShadowTex', 'uShadowMat', 'uShadowOn', 'uWakeTex', 'uWake', 'uStripTex', 'uSnowline',
           'uTownSh0', 'uTownSh1', 'uTownShM0', 'uTownShM1', 'uTownShP', 'uTownMask0', 'uTownMask1', 'uTownRect0', 'uTownRect1'),
         uGrid: { value: GRID },
-        uLodRange: { value: LOD_RANGE },
+        uLodRange: { value: this.lodRange },
         uLodAlt: { value: 0 },
         uMatC: { value: mats.color },
         uMatN: { value: mats.normal },
@@ -307,7 +309,7 @@ export class Terrain {
   }
 
   /** Select quadtree nodes for a camera into a view's instance buffer. */
-  select(view, camera, lodRange = LOD_RANGE) {
+  select(view, camera, lodRange = this.lodRange) {
     const fr = (this._fr ||= new THREE.Frustum());
     const m = (this._m ||= new THREE.Matrix4());
     m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -333,7 +335,7 @@ export class Terrain {
 
     const visit = (level, nx, nz) => {
       const L = this.mm[level];
-      const size = LEAF * (1 << level);
+      const size = this.leaf * (1 << level);
       const x0 = nx * size - half, z0 = nz * size - half;
       const hi = L.mx[nz * L.n + nx];
       if (hi < -6) return; // deep sea floor: the water is opaque there
@@ -405,6 +407,7 @@ uniform sampler2DArray uMatN;
 uniform vec3 uMean[8];
 uniform vec2 uGrassFade;
 uniform float uClipY;      // 1 in the water-reflection pass: drop everything below sea level
+uniform float uSnowline;
 uniform sampler2D uTintTex;
 ${NOISE}
 ${NOISE_TEX}
@@ -498,7 +501,7 @@ void main(){
   float lowW = smoothstep(3.7, 2.1, P.y + (nzA.g - 0.5) * 1.4);
   float sandW = lowW * (1.0 - smoothstep(0.25, 0.6, cliffy));
   float pebW = lowW * smoothstep(0.25, 0.6, cliffy);
-  float screeW = smoothstep(240.0, 310.0, P.y + (nzA.b - 0.5) * 70.0) * 0.85;
+  float screeW = smoothstep(uSnowline - 115.0, uSnowline - 20.0, P.y + (nzA.b - 0.5) * 65.0) * 0.85;
   float nearK = 1.0 - smoothstep(uGrassFade.x, uGrassFade.y, dist);
 
   // ---- meadow floor
@@ -641,6 +644,25 @@ void main(){
     Nw = normalize(mix(Nw, rn, rockAmt));
   }
 
+  // ---- alpine snow & ice-rock on the central Xianxia peak (太白玄峰)
+  float snowAmt = 0.0;
+  {
+    float gullyBias = smoothstep(0.0, 0.35, 0.35 - slope) * 38.0;
+    float snowAlt = uSnowline + (nzA.r - 0.5) * 68.0 + (nzB.g - 0.5) * 24.0 - gullyBias;
+    float byAlt = smoothstep(snowAlt - 32.0, snowAlt + 42.0, P.y);
+    float bySlope = 1.0 - smoothstep(0.32, 0.58, slope + (nzC.r - 0.5) * 0.08);
+    // exposed high rock reads as cool ink-slate granite
+    float highRock = smoothstep(uSnowline - 90.0, uSnowline + 40.0, P.y) * rockAmt;
+    m.c = mix(m.c, mix(m.c, vec3(0.20, 0.24, 0.30) * (0.72 + 0.52 * m.h), 0.72), highRock);
+    snowAmt = byAlt * bySlope;
+    if (snowAmt > 0.002) {
+      vec3 snowCol = mix(vec3(0.84, 0.89, 0.96), vec3(0.96, 0.98, 1.0), 0.5 + 0.5 * nzB.b);
+      m.c = mix(m.c, snowCol, snowAmt);
+      m.r = mix(m.r, 0.38, snowAmt);
+      m.h = mix(m.h, 0.92, snowAmt * 0.6);
+    }
+  }
+
   // ---- towns: cobbled streets, flagged squares and quays, trodden earth round the houses
   float paved = 0.0;
   float pave = max(town.r, max(town.g, town.b));
@@ -680,7 +702,7 @@ void main(){
   float ndh = saturate(dot(Nw, H));
   float D = a * a / (3.14159 * pow(ndh * ndh * (a * a - 1.0) + 1.0, 2.0));
   float F = 0.04 + 0.96 * pow(1.0 - saturate(dot(V, H)), 5.0);
-  float specMask = max(rockAmt, lowW);
+  float specMask = max(max(rockAmt, lowW), snowAmt * 0.55);
   col += uSunColor * sh * saturate(ndlRaw) * min(D, 40.0) * F * 0.25 * specMask;
   float fres = 0.04 + 0.96 * pow(1.0 - saturate(dot(Nw, V)), 5.0);
   vec3 R = reflect(-V, Nw);

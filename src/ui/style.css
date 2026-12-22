@@ -6,7 +6,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: #0b1420; overflow: hidden; }
-body { font-family: "Karla", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+body { font-family: "Karla", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
 #view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; outline: none; }
 
 /* ---------- title ---------- */
@@ -20,8 +20,8 @@ body { font-family: "Karla", system-ui, sans-serif; color: var(--ink); -webkit-f
 .title-inner { padding: 24px; transform: translateY(-4vh); }
 .kicker { margin: 0 0 10px; letter-spacing: 0.34em; text-transform: uppercase; font-size: 12px; opacity: 0.78; }
 h1 {
-  margin: 0; font-family: "Fraunces", Georgia, serif; font-weight: 340; font-style: italic;
-  font-size: clamp(64px, 11vw, 168px); line-height: 0.95; letter-spacing: -0.02em;
+  margin: 0; font-family: "Fraunces", "STKaiti", "Kaiti SC", "KaiTi", "SimSun", Georgia, serif; font-weight: 400; font-style: normal;
+  font-size: clamp(56px, 9.5vw, 136px); line-height: 1.05; letter-spacing: 0.08em;
   text-shadow: 0 2px 40px rgba(10, 30, 60, 0.45);
 }
 .bar { width: min(280px, 60vw); height: 2px; margin: 34px auto 12px; background: rgba(255, 255, 255, 0.18); overflow: hidden; border-radius: 2px; }
@@ -41,7 +41,7 @@ kbd {
 }
 
 /* ---------- hud ---------- */
-#hud { position: fixed; inset: 0; pointer-events: none; z-index: 3; transition: opacity 0.6s ease; text-shadow: 0 1px 12px rgba(0, 20, 50, 0.55); }
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 3; transition: opacity 0.6s ease; text-shadow: 0 1px 14px rgba(0, 14, 34, 0.85), 0 0 4px rgba(0, 10, 24, 0.6); }
 #hud.quiet { opacity: 0; }
 .hud-tl { position: absolute; left: 30px; top: 26px; }
 .seeds { display: flex; align-items: baseline; gap: 8px; font-family: "Fraunces", serif; font-size: 34px; font-style: italic; }

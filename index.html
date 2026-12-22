@@ -1,14 +1,13 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Petalwake</title>
+<title>云巅仙境 · Petalwake</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..500&family=Karla:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="./src/ui/style.css">
-<link rel="stylesheet" href="./src/ui/journal.css">
 <script type="importmap">
 { "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }
 </script>
@@ -18,22 +17,14 @@
 
 <div id="hud" hidden>
   <div class="hud-tl">
-    <div class="seeds"><span class="seeds-icon"></span><span id="seedCount">0</span><span class="seeds-of">/ <span id="seedTotal">0</span></span>
-      <span class="compass" id="compass" title="nearest wind seed"><svg viewBox="-12 -12 24 24" width="22" height="22"><path d="M0 -9 L5 6 L0 3 L-5 6 Z" fill="currentColor"/></svg><span id="seedDist"></span></span>
-    </div>
-    <div class="place" id="place"></div>
+    <div class="place show" id="place"></div>
   </div>
   <div class="hud-bl">
     <div class="gust"><div class="gust-fill" id="gustFill"></div></div>
-    <div class="gust-label">gust</div>
-    <div class="trick" id="trick" hidden><kbd>Q</kbd>kickflip</div>
+    <div class="gust-label">御风 · <span id="envName">青绿晴昼</span></div>
+    <div class="trick" id="trick" hidden><kbd>Q</kbd>回旋</div>
   </div>
   <div class="hud-br"><span id="speed">0</span><small>km/h</small></div>
-  <div class="hud-tr" id="job" hidden>
-    <div class="job-kicker"><span class="job-icon"></span>parcel for</div>
-    <div class="job-name"><span id="jobName"></span><span class="job-spot" id="jobSpot"></span></div>
-    <div class="job-meta"><span class="compass" id="jobCompass" title="where the parcel is going"><svg viewBox="-12 -12 24 24" width="22" height="22"><path d="M0 -9 L5 6 L0 3 L-5 6 Z" fill="currentColor"/></svg><span id="jobDist"></span></span><span class="job-count"><span id="jobCount">0</span> delivered</span></div>
-  </div>
   <div class="prompt" id="prompt"></div>
   <div class="card" id="card"><div class="card-kicker" id="cardKicker"></div><div class="card-name" id="cardName"></div><div class="card-sub" id="cardSub"></div></div>
   <div class="toast" id="toast"></div>
@@ -41,18 +32,19 @@
 
 <div id="title">
   <div class="title-inner">
-    <p class="kicker">a broom, an island, a good wind</p>
-    <h1>Petalwake</h1>
+    <p class="kicker">雪峰 · 云海 · 灵瀑 · 自由御风观景</p>
+    <h1>云巅仙境</h1>
     <div class="bar"><div class="bar-fill" id="loadFill"></div></div>
-    <p class="status" id="loadStatus">gathering the wind…</p>
-    <button id="start" hidden>Take off</button>
+    <p class="status" id="loadStatus">正在聚拢山河云气…</p>
+    <button id="start" hidden>御风启程</button>
     <div class="keys" id="keys" hidden>
-      <div><kbd>W</kbd><kbd>S</kbd> dive · climb</div>
-      <div><kbd>A</kbd><kbd>D</kbd> bank</div>
-      <div><kbd>Shift</kbd> ride the gust</div>
-      <div><kbd>Space</kbd> ease up</div>
-      <div><kbd>Mouse</kbd> steer · <kbd>C</kbd> camera · <kbd>I</kbd> invert pitch</div>
-      <div><kbd>P</kbd> hide HUD · <kbd>M</kbd> mute · <kbd>J</kbd> journal</div>
+      <div><kbd>W</kbd><kbd>S</kbd> 俯冲 · 抬升</div>
+      <div><kbd>A</kbd><kbd>D</kbd> 转向</div>
+      <div><kbd>Shift</kbd> 御风加速</div>
+      <div><kbd>Space</kbd> 减速 · 双击观景落台</div>
+      <div><kbd>T</kbd> / <kbd>1-4</kbd> 切换时段</div>
+      <div><kbd>Mouse</kbd> 引导 · <kbd>C</kbd> 机位 · <kbd>I</kbd> 反转俯仰</div>
+      <div><kbd>Q</kbd> 特技 · <kbd>P</kbd> 隐藏界面 · <kbd>M</kbd> 静音</div>
     </div>
   </div>
 </div>

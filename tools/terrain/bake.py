@@ -34,10 +34,11 @@ N = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 2048
 # --keep-props: leave the lighthouse, stones and trees exactly where props.json already has them
 # (their scatter is one random stream, so any change to the terrain would otherwise reshuffle it)
 KEEP_PROPS = "--keep-props" in sys.argv
-WORLD = 6144.0
+WORLD = 10240.0
 CELL = WORLD / N
 HALF = WORLD / 2
 SEED = 7
+SNOWLINE = 420.0
 
 # Direction TO the sun (x east, y up, z south). Late-afternoon light from the north-west so the
 # north- and west-facing sea cliffs are lit.
@@ -172,75 +173,169 @@ def seg_dist(px, pz, ax, az, bx, bz):
 
 
 # ----------------------------------------------------------------------------------------
-# layout (all in metres; x east, z south, north = -z)
+# layout (all in metres; x east, z south, north = -z) — 10.24 km Xianxia island
 # ----------------------------------------------------------------------------------------
 
 ELLIPSES = np.array([
-    # cx,    cz,    rx,    rz,  rot(deg)
-    [-150.0, -420.0, 1750.0, 760.0, -6.0],   # north plateau
-    [350.0, 380.0, 1350.0, 900.0, 12.0],     # south body
-    [-1450.0, -50.0, 620.0, 560.0, 0.0],     # west shoulder
-    [1250.0, -250.0, 800.0, 760.0, 0.0],     # east highland
+    # cx,     cz,      rx,     rz,    rot(deg)
+    [-120.0,  -680.0, 2880.0, 1280.0, -5.0],   # north alpine highland
+    [380.0,    660.0, 2320.0, 1520.0, 10.0],   # south valley & meadow body
+    [-2280.0,  -60.0, 1050.0,  940.0,  0.0],   # west peach-blossom shoulder
+    [2060.0,  -340.0, 1340.0, 1260.0,  0.0],   # east pine highland
 ])
 
 # capsule chains: x, z, radius
 FJORD = np.array([
-    [-600.0, -1420.0, 100.0],
-    [-560.0, -1180.0, 88.0],
-    [-470.0, -960.0, 72.0],
-    [-350.0, -760.0, 60.0],
-    [-270.0, -610.0, 48.0],
-    [-235.0, -520.0, 40.0],
+    [-1080.0, -2460.0, 170.0],
+    [-980.0,  -2040.0, 148.0],
+    [-820.0,  -1640.0, 122.0],
+    [-640.0,  -1280.0, 100.0],
+    [-510.0,  -1010.0,  80.0],
+    [-440.0,   -840.0,  64.0],
 ])
 HEADLAND_W = np.array([
-    [-1180.0, -760.0, 110.0],
-    [-1420.0, -1060.0, 84.0],
-    [-1600.0, -1300.0, 62.0],
-    [-1690.0, -1450.0, 46.0],
+    [-1950.0, -1240.0, 180.0],
+    [-2340.0, -1740.0, 140.0],
+    [-2640.0, -2140.0, 104.0],
+    [-2790.0, -2380.0,  78.0],
 ])
 HEADLAND_E = np.array([
-    [1280.0, -640.0, 150.0],
-    [1560.0, -930.0, 120.0],
-    [1760.0, -1140.0, 92.0],
+    [2120.0, -1040.0, 240.0],
+    [2580.0, -1520.0, 195.0],
+    [2900.0, -1860.0, 148.0],
 ])
-# sea stacks: x, z, radius, top height
+# sea stacks: x, z, radius, top height (dramatic misty karst islets around coast)
 STACKS = np.array([
-    [-1800.0, -1590.0, 26.0, 64.0],
-    [-1870.0, -1700.0, 15.0, 38.0],
-    [-960.0, -1470.0, 36.0, 84.0],
-    [-1060.0, -1590.0, 19.0, 46.0],
-    [-760.0, -1560.0, 13.0, 30.0],
-    [-330.0, -1500.0, 24.0, 58.0],
-    [160.0, -1470.0, 42.0, 96.0],
-    [300.0, -1600.0, 21.0, 52.0],
-    [70.0, -1640.0, 12.0, 28.0],
-    [800.0, -1420.0, 30.0, 74.0],
-    [1180.0, -1400.0, 17.0, 40.0],
-    [1950.0, -1290.0, 30.0, 70.0],
-    [2060.0, -1400.0, 14.0, 34.0],
-    [-2260.0, -420.0, 24.0, 46.0],
-    [2260.0, -160.0, 26.0, 50.0],
+    [-2980.0, -2620.0, 44.0, 110.0],
+    [-3100.0, -2800.0, 26.0,  68.0],
+    [-1580.0, -2440.0, 60.0, 142.0],
+    [-1750.0, -2640.0, 32.0,  78.0],
+    [-1240.0, -2580.0, 22.0,  52.0],
+    [ -540.0, -2480.0, 42.0,  96.0],
+    [  260.0, -2460.0, 68.0, 158.0],
+    [  500.0, -2680.0, 36.0,  88.0],
+    [  110.0, -2740.0, 20.0,  48.0],
+    [ 1320.0, -2360.0, 50.0, 124.0],
+    [ 1950.0, -2320.0, 28.0,  68.0],
+    [ 3220.0, -2140.0, 50.0, 118.0],
+    [ 3420.0, -2320.0, 24.0,  58.0],
+    [-3720.0,  -680.0, 42.0,  82.0],
+    [ 3720.0,  -260.0, 44.0,  88.0],
 ])
-LAGOON = np.array([250.0, 1760.0, 640.0])
+LAGOON = np.array([320.0, 2920.0, 1020.0])
 ISLETS = np.array([
-    # x, z, radius, top height (low sandy/grassy cays at the lagoon mouth)
-    [-260.0, 1640.0, 70.0, 7.0],
-    [560.0, 1700.0, 55.0, 6.0],
-    [140.0, 1900.0, 38.0, 4.0],
+    # x, z, radius, top height (low sandy/grassy cays at the southern lagoon mouth)
+    [-460.0, 2720.0, 115.0, 12.0],
+    [ 920.0, 2820.0,  90.0, 10.0],
+    [ 220.0, 3140.0,  64.0,  7.0],
 ])
-MOUNTAIN = np.array([980.0, -90.0, 1150.0, 330.0])  # x, z, radius, extra height
+# Central Snow Mountain「太白玄峰」: cx, cz, radius, extra height
+MOUNTAIN = np.array([120.0, -280.0, 1950.0, 580.0])
 
-# river control points (source -> fjord head); refined into a polyline below
-RIVER_CTRL = np.array([
-    [640.0, -30.0],
-    [470.0, -170.0],
-    [280.0, -210.0],
-    [110.0, -330.0],
-    [-60.0, -370.0],
-    [-170.0, -455.0],
-    [-232.0, -512.0],
-    [-262.0, -560.0],
-])
+# Reserved Chinese town sites (Phase 3): id, name, x, z, radius
+TOWN_SITES = [
+    {"id": "canglandu", "name": "沧澜渡", "x": -220.0, "z": 1850.0, "r": 420.0},
+    {"id": "tingsongwu", "name": "听松坞", "x": 380.0, "z": -1950.0, "r": 240.0},
+]
+
+# Planned floating sky islands (Phase 2) aligned with the two plunge pools below
+SKY_SITES = [
+    {"id": "qingyun", "name": "青云仙宫", "x": -520.0, "z": 520.0, "y": 420.0, "r": 140.0, "fallTo": [-520.0, 680.0]},
+    {"id": "feixia",  "name": "飞霞崖",   "x": 1480.0, "z": 280.0, "y": 320.0, "r":  95.0, "fallTo": [1480.0, 420.0]},
+    {"id": "wenjian", "name": "问剑台",   "x":  760.0, "z": -740.0, "y": 560.0, "r":  65.0, "fallTo": None},
+    {"id": "danyi",   "name": "炼丹小岛", "x": -1180.0, "z": -120.0, "y": 290.0, "r": 52.0, "fallTo": None},
+    {"id": "guanyun", "name": "观云孤峰", "x":  420.0, "z": 1240.0, "y": 250.0, "r": 46.0, "fallTo": None},
+]
+
+# 5-river network: 3 snowmelt streams + 2 sky-waterfall receiving rivers
+RIVER_SPECS = [
+    {
+        "id": "snow_west",
+        "name": "雪涧溪",
+        "kind": "snowmelt",
+        "pool": None,
+        "w0": 4.2,
+        "w1": 9.5,
+        "cliff_fall": True,
+        "ctrl": np.array([
+            [-320.0, -390.0],
+            [-540.0, -520.0],
+            [-720.0, -640.0],
+            [-640.0, -780.0],
+            [-490.0, -830.0],
+            [-435.0, -895.0],
+        ]),
+    },
+    {
+        "id": "snow_north",
+        "name": "玄冰溪",
+        "kind": "snowmelt",
+        "pool": None,
+        "w0": 3.8,
+        "w1": 8.6,
+        "cliff_fall": True,
+        "ctrl": np.array([
+            [520.0, -680.0],
+            [680.0, -960.0],
+            [860.0, -1240.0],
+            [790.0, -1580.0],
+            [920.0, -1980.0],
+            [980.0, -2380.0],
+        ]),
+    },
+    {
+        "id": "snow_east",
+        "name": "青松涧",
+        "kind": "snowmelt",
+        "pool": None,
+        "w0": 4.0,
+        "w1": 9.2,
+        "cliff_fall": False,
+        "ctrl": np.array([
+            [820.0, -120.0],
+            [1180.0, -220.0],
+            [1560.0, -260.0],
+            [2040.0, -410.0],
+            [2580.0, -380.0],
+            [3380.0, -220.0],
+        ]),
+    },
+    {
+        "id": "sky_south",
+        "name": "青云天瀑河",
+        "kind": "skyfall",
+        "pool": [-520.0, 680.0, 55.0],
+        "w0": 6.0,
+        "w1": 12.5,
+        "cliff_fall": False,
+        "ctrl": np.array([
+            [-520.0,  680.0],
+            [-480.0, 1020.0],
+            [-360.0, 1380.0],
+            [-140.0, 1680.0],
+            [ -20.0, 1980.0],
+            [ 140.0, 2320.0],
+            [ 240.0, 2760.0],
+        ]),
+    },
+    {
+        "id": "sky_east",
+        "name": "飞霞天瀑河",
+        "kind": "skyfall",
+        "pool": [1480.0, 420.0, 45.0],
+        "w0": 5.2,
+        "w1": 11.0,
+        "cliff_fall": False,
+        "ctrl": np.array([
+            [1480.0,  420.0],
+            [1680.0,  680.0],
+            [1960.0,  890.0],
+            [2240.0, 1140.0],
+            [2620.0, 1360.0],
+            [3160.0, 1480.0],
+        ]),
+    },
+]
 
 
 def catmull(ctrl, per_seg=24):
@@ -256,7 +351,7 @@ def catmull(ctrl, per_seg=24):
     return np.array(pts)
 
 
-def meander(pts):
+def meander(pts, amp=24.0):
     """Give the spline the wandering of a real stream; both ends stay put."""
     d = np.hypot(*np.diff(pts, axis=0).T)
     s_ = np.concatenate([[0], np.cumsum(d)])
@@ -264,12 +359,12 @@ def meander(pts):
     t = np.gradient(pts, axis=0)
     t /= np.linalg.norm(t, axis=1, keepdims=True)
     nrm = np.stack([-t[:, 1], t[:, 0]], -1)
-    taper = np.clip(s_ / 90.0, 0, 1) * np.clip((total - s_ - 210.0) / 160.0, 0, 1)
-    off = (15.0 * np.sin(s_ / 38.0 + 1.1 * np.sin(s_ / 91.0)) + 6.0 * np.sin(s_ / 13.0 + 2.0)) * taper
+    taper = np.clip(s_ / 120.0, 0, 1) * np.clip((total - s_ - 260.0) / 220.0, 0, 1)
+    off = (amp * np.sin(s_ / 62.0 + 1.1 * np.sin(s_ / 145.0)) + amp * 0.35 * np.sin(s_ / 22.0 + 2.0)) * taper
     return pts + nrm * off[:, None]
 
 
-RIVER = meander(catmull(RIVER_CTRL, per_seg=48))
+RIVERS = [meander(catmull(spec["ctrl"], per_seg=44), amp=22.0 if spec["kind"] == "snowmelt" else 30.0) for spec in RIVER_SPECS]
 
 
 @njit(inline="always")
@@ -285,8 +380,8 @@ def chain_sdf(px, pz, chain):
 @njit(inline="always")
 def northness(x, z):
     """1 on the cliffy north / west / east coasts, 0 on the gentle southern shore."""
-    w = fbm(x / 1300.0, z / 1300.0, 2, 91) * 260.0
-    return smoothstep(620.0, -150.0, z + w)
+    w = fbm(x / 2100.0, z / 2100.0, 2, 91) * 420.0
+    return smoothstep(1050.0, -260.0, z + w)
 
 
 @njit(parallel=True, fastmath=True, cache=True)
@@ -299,8 +394,8 @@ def land_field(n, cell, half, ell, fjord, hw, he, stacks, lagoon, islets, seed):
             x = (ix + 0.5) * cell - half
             nn = northness(x, z)
             # domain warp for organic coast
-            wx = x + fbm(x / 900.0 + 3.1, z / 900.0, 3, seed + 1) * 190.0
-            wz = z + fbm(x / 900.0, z / 900.0 + 7.7, 3, seed + 2) * 190.0
+            wx = x + fbm(x / 1450.0 + 3.1, z / 1450.0, 3, seed + 1) * 310.0
+            wz = z + fbm(x / 1450.0, z / 1450.0 + 7.7, 3, seed + 2) * 310.0
             d = 1e9
             for e in range(ell.shape[0]):
                 c = math.cos(ell[e, 4] * 0.017453292)
@@ -309,21 +404,21 @@ def land_field(n, cell, half, ell, fjord, hw, he, stacks, lagoon, islets, seed):
                 qz = -(wx - ell[e, 0]) * s + (wz - ell[e, 1]) * c
                 k = math.sqrt((qx / ell[e, 2]) ** 2 + (qz / ell[e, 3]) ** 2)
                 de = (k - 1.0) * min(ell[e, 2], ell[e, 3])
-                d = smin(d, de, 320.0)
-            d = smin(d, chain_sdf(wx, wz, hw), 90.0)
-            d = smin(d, chain_sdf(wx, wz, he), 120.0)
+                d = smin(d, de, 520.0)
+            d = smin(d, chain_sdf(wx, wz, hw), 150.0)
+            d = smin(d, chain_sdf(wx, wz, he), 190.0)
             # coastline roughness: bold headlands and coves in the north, smooth arcs in the south
             amp = 0.3 + 0.7 * nn
-            d += amp * (fbm(x / 520.0, z / 520.0, 3, seed + 3) * 150.0
-                        + fbm(x / 150.0, z / 150.0, 3, seed + 4) * 42.0 * nn
-                        + fbm(x / 46.0, z / 46.0, 2, seed + 5) * 11.0 * nn)
+            d += amp * (fbm(x / 840.0, z / 840.0, 3, seed + 3) * 240.0
+                        + fbm(x / 240.0, z / 240.0, 3, seed + 4) * 68.0 * nn
+                        + fbm(x / 72.0, z / 72.0, 2, seed + 5) * 18.0 * nn)
             # lagoon bay (subtract) - not warped so the beach arc stays clean
             dl = math.sqrt((x - lagoon[0]) ** 2 + (z - lagoon[1]) ** 2) - lagoon[2]
-            dl += fbm(x / 400.0, z / 400.0, 2, seed + 6) * 60.0
-            d = -smin(-d, dl, 160.0)
+            dl += fbm(x / 640.0, z / 640.0, 2, seed + 6) * 95.0
+            d = -smin(-d, dl, 250.0)
             # fjord (subtract) with slightly noisy walls
-            df = chain_sdf(x, z, fjord) + fbm(x / 90.0, z / 90.0, 3, seed + 8) * 16.0
-            d = -smin(-d, df, 30.0)
+            df = chain_sdf(x, z, fjord) + fbm(x / 150.0, z / 150.0, 3, seed + 8) * 26.0
+            d = -smin(-d, df, 48.0)
             # sea stacks and cays (union)
             for s_i in range(stacks.shape[0]):
                 r = stacks[s_i, 2]
@@ -347,33 +442,58 @@ def land_field(n, cell, half, ell, fjord, hw, he, stacks, lagoon, islets, seed):
 
 
 @njit(inline="always")
-def mountain_height(x, z, mt, seed):
-    dx = x - mt[0]
-    dz = z - mt[1]
-    wx = dx + fbm(x / 700.0, z / 700.0, 2, seed + 20) * 220.0
-    wz = dz + fbm(x / 700.0 + 9.0, z / 700.0, 2, seed + 21) * 220.0
-    r = math.sqrt(wx * wx + (wz * 1.15) ** 2) / mt[2]
+def _peak_lobe(x, z, cx, cz, rx, rz, hmax, seed):
+    wx = (x - cx) + fbm(x / 680.0, z / 680.0, 2, seed) * 180.0
+    wz = (z - cz) + fbm(x / 680.0 + 7.3, z / 680.0, 2, seed + 1) * 180.0
+    r = math.sqrt((wx / rx) ** 2 + (wz / rz) ** 2)
     if r >= 1.0:
         return 0.0
     f = 1.0 - r
     f = f * f * (3.0 - 2.0 * f)
-    rd = ridged(x / 620.0 + 1.7, z / 620.0 - 0.6, 5, seed + 22)
-    body = f ** 1.35
-    return mt[3] * body * (0.42 + 0.9 * rd * (0.35 + 0.65 * f))
+    rd = ridged(x / 720.0 + 1.4, z / 720.0 - 0.8, 5, seed + 2)
+    # sharp alpine arêtes & dramatic Xianxia pinnacle silhouette
+    return hmax * (f ** 1.45) * (0.48 + 0.82 * rd * (0.38 + 0.62 * f))
+
+
+@njit(inline="always")
+def mountain_height(x, z, mt, seed):
+    """Multi-peak central Xianxia snow mountain「太白玄峰」with main spire and flanking ridges."""
+    cx, cz, rad, hmax = mt[0], mt[1], mt[2], mt[3]
+    # Primary central summit
+    main_p = _peak_lobe(x, z, cx, cz, rad * 0.88, rad * 0.82, hmax, seed + 20)
+    # Three flanking alpine sub-peaks creating sweeping ridges and glacial cirques
+    west_p = _peak_lobe(x, z, cx - 640.0, cz + 140.0, rad * 0.56, rad * 0.50, hmax * 0.72, seed + 25)
+    east_p = _peak_lobe(x, z, cx + 680.0, cz - 190.0, rad * 0.60, rad * 0.52, hmax * 0.76, seed + 29)
+    north_p = _peak_lobe(x, z, cx - 120.0, cz - 690.0, rad * 0.52, rad * 0.48, hmax * 0.66, seed + 33)
+    h = max(max(main_p, west_p), max(east_p, north_p))
+    # Broad alpine apron joining the sub-peaks into one cohesive massif
+    dx = (x - cx) / rad
+    dz = (z - cz) / (rad * 0.92)
+    r = math.sqrt(dx * dx + dz * dz)
+    if r < 1.0:
+        apron = (1.0 - r) ** 2 * hmax * 0.30
+        h = max(h, apron) + apron * 0.22
+    # Glacial cirque bowls high on the flanks (feeds snowmelt valleys)
+    c1 = math.exp(-(((x - (cx - 410.0)) / 320.0) ** 2 + ((z - (cz - 130.0)) / 270.0) ** 2))
+    c2 = math.exp(-(((x - (cx + 420.0)) / 310.0) ** 2 + ((z - (cz - 360.0)) / 260.0) ** 2))
+    c3 = math.exp(-(((x - (cx + 580.0)) / 340.0) ** 2 + ((z - (cz + 180.0)) / 290.0) ** 2))
+    h -= (58.0 * c1 + 52.0 * c2 + 48.0 * c3) * smoothstep(0.15, 0.55, 1.0 - r)
+    return max(h, 0.0)
 
 
 @njit(inline="always")
 def plateau_height(x, z, mt, stacks, islets, seed):
     """Top surface of the island before the coast profile is applied."""
-    nn = smoothstep(1000.0, -950.0, z + fbm(x / 1500.0, z / 1500.0, 2, seed + 10) * 300.0)
-    p = 24.0 + 112.0 * nn
+    nn = smoothstep(1700.0, -1550.0, z + fbm(x / 2400.0, z / 2400.0, 2, seed + 10) * 480.0)
+    p = 28.0 + 115.0 * nn
     # broad swells, rolling hills, hummocks
-    p += fbm(x / 1250.0 + 0.3, z / 1250.0, 3, seed + 11) * 46.0
-    p += fbm(x / 430.0, z / 430.0 + 2.2, 3, seed + 12) * 17.0 * (0.6 + 0.4 * nn)
-    p += fbm(x / 140.0 + 5.0, z / 140.0, 3, seed + 13) * 4.5
-    # the western shoulder dips into a wide flower bowl
-    bowl = math.exp(-(((x + 1200.0) / 520.0) ** 2 + ((z + 60.0) / 430.0) ** 2))
-    p -= 26.0 * bowl
+    p += fbm(x / 1950.0 + 0.3, z / 1950.0, 3, seed + 11) * 58.0
+    p += fbm(x / 680.0, z / 680.0 + 2.2, 3, seed + 12) * 24.0 * (0.6 + 0.4 * nn)
+    p += fbm(x / 210.0 + 5.0, z / 210.0, 3, seed + 13) * 6.5
+    # gentle western & southern flower bowls
+    bowl_w = math.exp(-(((x + 1880.0) / 860.0) ** 2 + ((z + 60.0) / 720.0) ** 2))
+    bowl_s = math.exp(-(((x + 280.0) / 820.0) ** 2 + ((z - 1250.0) / 680.0) ** 2))
+    p -= 34.0 * bowl_w + 22.0 * bowl_s
     p += mountain_height(x, z, mt, seed)
     p = max(p, 5.0)
     for s_i in range(stacks.shape[0]):
@@ -758,7 +878,7 @@ def bake_shadow(h, cell, sx, sy, sz, max_dist, softness):
                 pen = softness * dlt / t
                 if pen < res:
                     res = pen
-                if ry > 520.0:
+                if ry > 920.0:
                     break
                 t += max(cell * 0.9, dlt * 0.55)
             out[iz, ix] = res
@@ -808,14 +928,14 @@ def bake_splat(h, slope, flow, cliff, d_in, river_dist, river_hw, path_dist, n, 
             x = (ix + 0.5) * cell - half
             y = h[iz, ix]
             sl = slope[iz, ix]
-            # grass cover: everywhere that is not rock wall, beach, scree or river
-            alt_n = fbm(x / 160.0, z / 160.0, 2, seed + 80)
-            cover = smoothstep(2.4, 4.4, y) * smoothstep(0.98, 0.62, sl) * (1.0 - 0.88 * smoothstep(232.0, 300.0, y + alt_n * 45.0))
+            # grass cover: everywhere below alpine snowline that is not rock wall, beach, scree or river
+            alt_n = fbm(x / 240.0, z / 240.0, 2, seed + 80)
+            cover = smoothstep(2.4, 5.0, y) * smoothstep(0.98, 0.62, sl) * (1.0 - smoothstep(315.0, 405.0, y + alt_n * 42.0))
             # grass leans right over the water's edge (and hides the mesh's stair-stepped waterline)
-            cover *= smoothstep(-0.9, 0.5, river_dist[iz, ix] - 0.86 * river_hw[iz, ix])
+            cover *= smoothstep(-0.9, 0.6, river_dist[iz, ix] - 0.86 * river_hw[iz, ix])
             cover *= smoothstep(0.6, 2.2, path_dist[iz, ix])
-            # where flowers can grow: gentler ground, off the cliff faces and their ledges
-            meadow = smoothstep(3.2, 7.0, y) * smoothstep(0.70, 0.40, sl) * (0.12 + 0.88 * smoothstep(235.0, 150.0, y + alt_n * 40.0))
+            # where flowers can grow: gentler ground below alpine scree/snow, off cliff faces
+            meadow = smoothstep(3.2, 7.5, y) * smoothstep(0.72, 0.40, sl) * (0.10 + 0.90 * smoothstep(335.0, 235.0, y + alt_n * 38.0))
             meadow *= 1.0 - smoothstep(0.35, 0.9, cliff[iz, ix])
             # big drifts of flowers with ragged edges, thinner in between
             w1 = fbm(x / 520.0 + 11.0, z / 520.0, 3, seed + 81)
@@ -1026,170 +1146,158 @@ def main():
     d_out = np.where(~land, np.maximum(-sd, 0.02) * (1 - wfar) + d_out * wfar, 0).astype(np.float32)
     tick(f"land mask + distance fields ({land.mean() * 100:.1f}% land, {cnt} bodies)")
 
-    # ---- river: a graded bed from the mountain to a hanging valley that plunges into the fjord
-    rdist, rarc, rcum = river_distance(N, CELL, HALF, RIVER)
-    fx = (RIVER[:, 0] + HALF) / CELL - 0.5
-    fz = (RIVER[:, 1] + HALF) / CELL - 0.5
-    d_path = ndimage.map_coordinates(d_in, [fz, fx], order=1)
-    lip_i = int(np.nonzero(d_path > 32.0)[0].max())     # last point still back from the cliff edge
-    brink = np.nonzero(d_path <= 0.5)[0]
-    fall = RIVER[int(brink.min()) if len(brink) else -1].astype(np.float64)
+    # ---- multi-river network (3 snowmelt streams + 2 sky-waterfall receiving rivers)
     big = np.full((N, N), 1e9, np.float32)
-    h0, _ = compose(N, CELL, HALF, d_in, d_out, MOUNTAIN, STACKS, ISLETS, big, fall, SEED)
-    path_h = ndimage.map_coordinates(h0, [fz, fx], order=1)
-    bed = path_h.copy() - 1.6
-    lip = float(path_h[lip_i] - 7.0)
-    src = bed[0]
-    # blend toward a smooth graded profile so it reads as a river, not a ditch
-    s_norm = np.clip(rcum / rcum[lip_i], 0, 1)
-    graded = src + (lip - src) * s_norm ** 0.85
-    bed = np.minimum(bed, graded)
-    bed = np.minimum.accumulate(bed)
-    bed[lip_i:] = bed[lip_i]                              # level run-out to the brink
-    # widens downstream; pools and narrows along the way
-    half_w = (2.4 + 2.2 * s_norm) * (1.0 + 0.28 * np.sin(rcum / 21.0 + 0.9) * np.sin(rcum / 57.0))
-    # per-cell bed target (cells past the lip keep the lip's level: the notch runs out through the cliff)
-    seg_s = np.clip(rarc, 0, rcum[lip_i])
-    bed_at = np.interp(seg_s, rcum, bed).astype(np.float32)
-    hw_at = np.interp(seg_s, rcum, half_w).astype(np.float32)
-    # valley cross-section applied to the plateau: channel, then banks that open out
-    rise = np.clip(rdist - hw_at, 0, None)
-    # a soft-floored dale: nearly level beside the stream, steepening toward the shoulders
-    river_bed = np.where(rdist < 400.0, bed_at + rise * 0.10 + rise * rise * 0.0075, 1e9).astype(np.float32)
-    river_bed = np.where(rise <= 0.0, bed_at - 0.75 * (1.0 - (rdist / np.maximum(hw_at, 1e-3)) ** 2), river_bed).astype(np.float32)
+    h0, _ = compose(N, CELL, HALF, d_in, d_out, MOUNTAIN, STACKS, ISLETS, big, RIVERS[0][-1].astype(np.float64), SEED)
+    river_bed = np.full((N, N), 1e9, np.float32)
+    rdist_all = np.full((N, N), 1e9, np.float32)
+    hw_all = np.zeros((N, N), np.float32)
+    rivers_export = []
+    primary_fall = RIVERS[0][-1].astype(np.float64)
+    xs = (np.arange(N) + 0.5) * CELL - HALF
+    XX, ZZ = np.meshgrid(xs, xs)
+
+    for idx_r, (spec, pts) in enumerate(zip(RIVER_SPECS, RIVERS)):
+        rd, rarc, rcum = river_distance(N, CELL, HALF, pts)
+        fx = (pts[:, 0] + HALF) / CELL - 0.5
+        fz = (pts[:, 1] + HALF) / CELL - 0.5
+        d_path = ndimage.map_coordinates(d_in, [fz, fx], order=1)
+        inside = np.nonzero(d_path > (36.0 if spec["cliff_fall"] else 12.0))[0]
+        lip_i = int(inside.max()) if len(inside) else len(pts) - 1
+        brink = np.nonzero(d_path <= 0.5)[0]
+        if idx_r == 0:
+            primary_fall = pts[int(brink.min()) if len(brink) else -1].astype(np.float64)
+        path_h = ndimage.map_coordinates(h0, [fz, fx], order=1)
+        bed = path_h.copy() - 2.2
+        if spec["cliff_fall"]:
+            lip = float(max(path_h[lip_i] - 7.5, 4.0))
+        else:
+            lip = float(max(min(path_h[lip_i] - 2.5, 1.5), -0.8))
+        src = float(bed[0])
+        if spec["pool"] is not None:
+            # Sky-waterfall plunge pool: carved slightly deeper as an emerald mountain tarn
+            src = float(max(path_h[0] - 5.5, 14.0))
+            bed[0] = src
+        s_norm = np.clip(rcum / max(rcum[lip_i], 1.0), 0, 1)
+        graded = src + (lip - src) * (s_norm ** 0.88)
+        bed = np.minimum(bed, graded)
+        bed = np.minimum.accumulate(bed)
+        bed[lip_i:] = bed[lip_i]
+        half_w = (spec["w0"] + (spec["w1"] - spec["w0"]) * s_norm) * (1.0 + 0.25 * np.sin(rcum / 34.0 + idx_r * 1.7) * np.sin(rcum / 89.0))
+        seg_s = np.clip(rarc, 0, rcum[lip_i])
+        bed_at = np.interp(seg_s, rcum, bed).astype(np.float32)
+        hw_at = np.interp(seg_s, rcum, half_w).astype(np.float32)
+        rise = np.clip(rd - hw_at, 0, None)
+        v_bed = np.where(rd < 480.0, bed_at + rise * 0.11 + rise * rise * 0.0055, 1e9).astype(np.float32)
+        v_bed = np.where(rise <= 0.0, bed_at - 1.1 * (1.0 - (rd / np.maximum(hw_at, 1e-3)) ** 2), v_bed).astype(np.float32)
+        if spec["pool"] is not None:
+            px, pz, pr = spec["pool"]
+            pd = np.hypot(XX - px, ZZ - pz)
+            p_rise = np.clip(pd - pr, 0, None)
+            p_bed = np.where(pd < pr + 260.0, src + p_rise * 0.18 + p_rise * p_rise * 0.008, 1e9).astype(np.float32)
+            p_bed = np.where(pd <= pr, src - 4.2 * (1.0 - (pd / pr) ** 2), p_bed).astype(np.float32)
+            v_bed = np.minimum(v_bed, p_bed)
+            rdist_all = np.minimum(rdist_all, np.maximum(pd - pr, 0.0).astype(np.float32))
+        river_bed = np.minimum(river_bed, v_bed)
+        closer = rd < rdist_all
+        hw_all = np.where(closer, hw_at, hw_all)
+        rdist_all = np.minimum(rdist_all, rd)
+        rivers_export.append({
+            "id": spec["id"],
+            "name": spec["name"],
+            "kind": spec["kind"],
+            "pool": spec["pool"],
+            "lip": lip_i,
+            "cliffFall": bool(spec["cliff_fall"]),
+            "points": [[round(float(pts[i, 0]), 2), round(float(pts[i, 1]), 2), round(float(half_w[i]), 2)] for i in range(len(pts))],
+        })
+        tick(f"river {spec['id']} ({spec['name']}): {src:.0f}m -> {lip:.0f}m")
+
+    rdist = rdist_all
+    hw_at = hw_all
+    fall = primary_fall
     h, cliff = compose(N, CELL, HALF, d_in, d_out, MOUNTAIN, STACKS, ISLETS, river_bed, fall, SEED)
-    tick(f"composed (max {h.max():.0f}m, river source {src:.0f}m -> lip {lip:.0f}m)")
+    tick(f"composed (max {h.max():.0f}m)")
 
     # ---- erosion
-    slope0 = np.hypot(*np.gradient(h, CELL))
-    mt = np.exp(-(((np.arange(N)[None, :] + 0.5) * CELL - HALF - MOUNTAIN[0]) ** 2 + ((np.arange(N)[:, None] + 0.5) * CELL - HALF - MOUNTAIN[1]) ** 2) / (2 * 620.0 ** 2))
-    weight = (0.22 + 0.78 * mt).astype(np.float32)
-    weight *= np.clip((h - 1.5) / 6.0, 0, 1)
+    mt = np.exp(-(((xs[None, :] - MOUNTAIN[0]) ** 2 + (xs[:, None] - MOUNTAIN[1]) ** 2) / (2 * 1080.0 ** 2)))
+    weight = (0.20 + 0.80 * mt).astype(np.float32)
+    weight *= np.clip((h - 1.5) / 8.0, 0, 1)
     weight *= (1.0 - 0.88 * cliff)
-    weight *= np.clip((rdist - 4.0) / 30.0, 0.15, 1)
-    weight = ndimage.gaussian_filter(weight.astype(np.float32), 2.0 / CELL * 1.5)
+    weight *= np.clip((rdist - 6.0) / 42.0, 0.15, 1)
+    weight = ndimage.gaussian_filter(weight.astype(np.float32), 2.5 / CELL * 1.5)
     weight[~land] = 0.0
-    drops = int(1.5e6 * (N / 2048) ** 2)
+    drops = int(1.6e6 * (N / 2048) ** 2)
     hb = h.copy()
     flow = erode(h, weight, drops, CELL, SEED)
     tick(f"erosion ({drops} drops, mean change {np.abs(h - hb).mean():.3f}m)")
-    tw = (mt * np.clip((h - 150.0) / 80.0, 0, 1)).astype(np.float32)
+    tw = (mt * np.clip((h - 240.0) / 110.0, 0, 1)).astype(np.float32)
     thermal(h, tw, CELL, 28, 0.95)
-    # a light blur where water ran keeps gully floors smooth
     hs = ndimage.gaussian_filter(h, 1.2)
     k = np.clip(np.log1p(flow) / 7.0, 0, 1) * 0.5 * (weight > 0.01)
     h = (h * (1 - k) + hs * k).astype(np.float32)
-    # restore river bed and sea floor exactly
-    in_bed = rdist < hw_at
+    # restore river beds, plunge pools and sea floor
+    in_bed = rdist < hw_at + 1.5
     h = np.where(in_bed & land, np.minimum(h, river_bed), h)
+    for spec in RIVER_SPECS:
+        if spec["pool"] is not None:
+            px, pz, pr = spec["pool"]
+            pd = np.hypot(XX - px, ZZ - pz)
+            h = np.where((pd < pr + 6.0) & land, np.minimum(h, river_bed), h)
     h[~land] = hb[~land]
     tick("thermal + cleanup")
 
     # ---- micro relief: meadow hummocks so the ground is never dead flat at grass height
-    xs = (np.arange(N) + 0.5) * CELL - HALF
     slope = np.hypot(*np.gradient(h, CELL)).astype(np.float32)
     relief(h, slope, rdist, N, CELL, HALF, SEED)
     slope = np.hypot(*np.gradient(h, CELL)).astype(np.float32)
 
-    # ---- the lighthouse stands on a levelled pad on the western head
-    best, site = -1e9, None
-    props_path = os.path.join(OUT, "props.json")
-    kept = None
-    h_prev = None
-    if KEEP_PROPS and os.path.exists(props_path):
-        with open(props_path) as f:
-            kept = json.load(f)
-        # the heights those props were placed on
-        try:
-            with open(os.path.join(OUT, "meta.json")) as f:
-                pm = json.load(f)
-            if pm["n"] == N:
-                q_prev = np.fromfile(os.path.join(OUT, "height.u16"), dtype="<u2").reshape(N, N)
-                h_prev = pm["hMin"] + q_prev.astype(np.float32) * ((pm["hMax"] - pm["hMin"]) / 65535.0)
-        except (OSError, ValueError, KeyError):
-            h_prev = None
-        if kept.get("lighthouse"):
-            lx, ly, lz = kept["lighthouse"][0][:3]
-            site = (lx, lz, ly + 0.25)        # (it is sunk a quarter of a metre into its pad)
-    for iz in range(0, N if site is None else 0, 3):
-        z = xs[iz]
-        if abs(z + 1290) > 240:
-            continue
-        for ix in range(0, N, 3):
-            x = xs[ix]
-            if abs(x + 1580) > 240 or not (26.0 < d_in[iz, ix] < 60.0) or slope[iz, ix] > 0.22:
-                continue
-            score = h[iz, ix] - 0.25 * math.hypot(x + 1640, z + 1380)
-            if score > best:
-                best, site = score, (x, z, float(h[iz, ix]))
-    XX, ZZ = np.meshgrid(xs, xs)
-    if site:
-        dd = np.hypot(XX - site[0], ZZ - site[1])
-        k = np.clip((19.0 - dd) / 8.0, 0, 1)
-        k = k * k * (3 - 2 * k)
-        h = (h * (1 - k) + site[2] * k).astype(np.float32)
-        slope = np.hypot(*np.gradient(h, CELL)).astype(np.float32)
-    tick(f"lighthouse site {site}")
+    # ---- reserve flat-ish zones for future Phase 3 Chinese towns (excluded from random props)
+    def in_town_site(x, z, pad=30.0):
+        for ts in TOWN_SITES:
+            if (x - ts["x"]) ** 2 + (z - ts["z"]) ** 2 < (ts["r"] + pad) ** 2:
+                return True
+        return False
 
-    # ---- prop sites
+    # ---- prop sites (trees, stones, boulders below snowline; no European lighthouse)
     P = Placer(h, slope, cliff, d_in, rdist, hw_at, SEED + 500)
     rng = P.rng
-    if kept:
-        # same places; but the ground under a few of them will have moved a little (the strand is
-        # reshaped, and erosion never lands quite the same way twice), so carry each one up or
-        # down with it
-        P.items = kept
-        if h_prev is not None:
-            moved = 0
-            for items in kept.values():
-                for it in items:
-                    i = P.idx(it[0], it[2])
-                    dh = float(h[i]) - float(h_prev[i])
-                    if abs(dh) > 0.01:
-                        it[1] = round(it[1] + dh, 2)
-                        moved += 1
-            print(f"         re-seated {moved} kept props on the new ground", flush=True)
-    else:
-        cx, cz = -1200.0, -60.0
-        if site:
-            # door toward the island
-            P.add("lighthouse", site[0], site[1], math.atan2(-(0 - site[1]), 0 - site[0]) + 0.6, 1.0, 10.0, 0.25)
-        # a stone circle in the western bowl, and lone stones on the knolls
-        for k_ in range(11):
-            a = k_ / 11 * TWO_PI + 0.2
-            P.add("menhir", cx + math.cos(a) * 13.5, cz + math.sin(a) * 13.5, a + rng.uniform(-0.4, 0.4), rng.uniform(0.75, 1.15), 1.2, 0.35)
-        P.add("menhir", cx + 1.5, cz - 1.0, 0.7, 1.45, 1.6, 0.4)
-        P.scatter("menhir", 9, lambda i, x, z: P.prom[i] > 2.2 and slope[i] < 0.16 and 25 < h[i] < 210 and cliff[i] < 0.2 and rdist[i] > 40,
-                  lambda: rng.uniform(0.9, 1.5), 180.0, 0.35)
-        # boulders: scree at the mountain's foot, erratics on the downs, the strand, the river, the cliff tops
-        small = lambda: 0.45 + 1.7 * rng.random() ** 2.2
-        P.scatter("boulders", 30, lambda i, x, z: 175 < h[i] < 285 and 0.22 < slope[i] < 0.75, small, 3.2, 0.5)
-        P.scatter("boulders", 18, lambda i, x, z: h[i] > 8 and slope[i] < 0.28 and cliff[i] < 0.3 and rdist[i] > 20, small, 3.2, 0.45)
-        P.scatter("boulders", 12, lambda i, x, z: 0.9 < h[i] < 3.2 and cliff[i] < 0.2, small, 3.2, 0.6)
-        P.scatter("boulders", 18, lambda i, x, z: P.hw[i] + 0.5 < rdist[i] < P.hw[i] + 7.0 and d_in[i] > 45, lambda: 0.35 + 0.9 * rng.random() ** 2, 2.6, 0.5)
-        P.scatter("boulders", 12, lambda i, x, z: 0.3 < cliff[i] < 0.9 and slope[i] < 0.3 and h[i] > 30, small, 3.2, 0.45)
-        # wind-bent trees: down the dale, and in clumps where the downs give some shelter
-        lean = prop_info("tree")["lean"]
-        lean_a = math.atan2(-lean[1], lean[0])
-        wind_a = math.atan2(-WIND_DIR[1], WIND_DIR[0])
-        tree_yaw = lambda x, z: wind_a - lean_a + rng.uniform(-0.3, 0.3)
-        tree_sc = lambda: rng.uniform(0.75, 1.4)
-        P.scatter("tree", 26, lambda i, x, z: 7.0 < rdist[i] - P.hw[i] < 48.0 and slope[i] < 0.5 and h[i] < 215 and d_in[i] > 60, tree_sc, 4.5, 0.25, tree_yaw)
-        clumps = []
-        P_before = len(P.items.get("tree", []))
-        for _ in range(4000):
-            if len(clumps) >= 7:
-                break
-            x, z = rng.uniform(-HALF * 0.8, HALF * 0.8, 2)
-            i = P.idx(x, z)
-            if not (P.prom[i] < -1.2 and 15 < h[i] < 160 and slope[i] < 0.3 and cliff[i] < 0.1 and rdist[i] > 120):
-                continue
-            if any((x - a) ** 2 + (z - b) ** 2 < 420 ** 2 for a, b in clumps):
-                continue
-            clumps.append((x, z))
-            P.scatter("tree", int(rng.integers(3, 6)), lambda i, x_, z_: slope[i] < 0.4 and h[i] > 6, tree_sc, 4.0, 0.25, tree_yaw,
-                      region=(x - 26, x + 26, z - 26, z + 26), tries=400)
-        P.add("tree", cx + 24.0, cz + 9.0, tree_yaw(0, 0), 1.25, 4.0, 0.3)
+    cx, cz = -1880.0, -60.0
+    # a quiet stone circle in the western peach-blossom bowl
+    for k_ in range(9):
+        a = k_ / 9 * TWO_PI + 0.2
+        P.add("menhir", cx + math.cos(a) * 18.0, cz + math.sin(a) * 18.0, a + rng.uniform(-0.4, 0.4), rng.uniform(0.85, 1.3), 1.4, 0.35)
+    P.scatter("menhir", 10, lambda i, x, z: P.prom[i] > 2.2 and slope[i] < 0.16 and 30 < h[i] < 290 and cliff[i] < 0.2 and rdist[i] > 50 and not in_town_site(x, z),
+              lambda: rng.uniform(0.95, 1.6), 240.0, 0.35)
+    # boulders: scree around the snow mountain, erratics, strand, riverbanks, cliff tops
+    small = lambda: 0.55 + 2.0 * rng.random() ** 2.1
+    P.scatter("boulders", 55, lambda i, x, z: 260 < h[i] < 430 and 0.22 < slope[i] < 0.80 and not in_town_site(x, z), small, 4.0, 0.5)
+    P.scatter("boulders", 28, lambda i, x, z: 12 < h[i] < 320 and slope[i] < 0.28 and cliff[i] < 0.3 and rdist[i] > 24 and not in_town_site(x, z), small, 4.0, 0.45)
+    P.scatter("boulders", 18, lambda i, x, z: 0.9 < h[i] < 3.6 and cliff[i] < 0.2 and not in_town_site(x, z), small, 4.0, 0.6)
+    P.scatter("boulders", 36, lambda i, x, z: P.hw[i] + 1.5 < rdist[i] < P.hw[i] + 12.0 and d_in[i] > 55 and h[i] < 330 and not in_town_site(x, z), lambda: 0.4 + 1.1 * rng.random() ** 2, 3.2, 0.5)
+    P.scatter("boulders", 18, lambda i, x, z: 0.3 < cliff[i] < 0.9 and slope[i] < 0.3 and h[i] > 30 and h[i] < 360 and not in_town_site(x, z), small, 4.0, 0.45)
+    # wind-bent pine trees along the river valleys and sheltered hollows (below snowline)
+    lean = prop_info("tree")["lean"]
+    lean_a = math.atan2(-lean[1], lean[0])
+    wind_a = math.atan2(-WIND_DIR[1], WIND_DIR[0])
+    tree_yaw = lambda x, z: wind_a - lean_a + rng.uniform(-0.3, 0.3)
+    tree_sc = lambda: rng.uniform(0.85, 1.55)
+    P.scatter("tree", 56, lambda i, x, z: 10.0 < rdist[i] - P.hw[i] < 78.0 and slope[i] < 0.5 and h[i] < 310 and d_in[i] > 70 and not in_town_site(x, z), tree_sc, 5.5, 0.25, tree_yaw)
+    clumps = []
+    for _ in range(6000):
+        if len(clumps) >= 14:
+            break
+        x, z = rng.uniform(-HALF * 0.78, HALF * 0.78, 2)
+        i = P.idx(x, z)
+        if in_town_site(x, z, 80.0):
+            continue
+        if not (P.prom[i] < -1.0 and 18 < h[i] < 270 and slope[i] < 0.32 and cliff[i] < 0.12 and rdist[i] > 90):
+            continue
+        if any((x - a) ** 2 + (z - b) ** 2 < 540 ** 2 for a, b in clumps):
+            continue
+        clumps.append((x, z))
+        P.scatter("tree", int(rng.integers(3, 7)), lambda i, x_, z_: slope[i] < 0.4 and 10 < h[i] < 290 and not in_town_site(x_, z_), tree_sc, 5.0, 0.25, tree_yaw,
+                  region=(x - 42, x + 42, z - 42, z + 42), tries=400)
     tick("props: " + ", ".join(f"{k_} {len(v)}" for k_, v in P.items.items()))
 
     # ---- paths (none yet; placeholder distance field)
@@ -1218,12 +1326,12 @@ def main():
             splat[j0:j1, i0:i1, 3] *= keep
             splat[j0:j1, i0:i1, 0] *= keep
     Image.fromarray(to_u8(splat), "RGBA").save(os.path.join(OUT, "splat.png"), optimize=True)
-    # far-field flower colour: the mean petal colour of each drift, softened so borders intermix
+    # far-field flower colour: Xianxia peach-blossom, pear-white, mist-lilac, rapeseed-gold, muted vermilion
     sp = splat[..., 1]
-    pal = np.array([[0.94, 0.36, 0.60], [0.96, 0.92, 0.72], [0.52, 0.38, 0.86], [0.96, 0.82, 0.30], [0.90, 0.26, 0.14]], np.float32)
+    pal = np.array([[0.96, 0.62, 0.72], [0.97, 0.96, 0.93], [0.64, 0.56, 0.86], [0.96, 0.84, 0.38], [0.84, 0.30, 0.22]], np.float32)
     idx = np.digitize(sp, [0.42, 0.60, 0.78, 0.90])
     tint = pal[idx]
-    sig = 9.0 / (WORLD / M)
+    sig = 12.0 / (WORLD / M)
     tint = np.stack([ndimage.gaussian_filter(tint[..., c], sig) for c in range(3)], -1)
     srgb = np.where(tint <= 0.0031308, tint * 12.92, 1.055 * np.power(np.clip(tint, 1e-6, 1), 1 / 2.4) - 0.055)
     Image.fromarray(to_u8(srgb), "RGB").save(os.path.join(OUT, "tint.png"), optimize=True)
@@ -1232,7 +1340,7 @@ def main():
     ML = N                                   # the light map keeps full resolution: crisp cliff and prop shadows
     hL = resize_f(h, ML)
     cellL = WORLD / ML
-    shadow = bake_shadow(hL, cellL, SUN[0], SUN[1], SUN[2], 2600.0, 9.0)
+    shadow = bake_shadow(hL, cellL, SUN[0], SUN[1], SUN[2], 4200.0, 9.0)
     shadow = ndimage.gaussian_filter(shadow, 1.0)
     tick("sun shadow")
     ang = np.arange(16) / 16.0 * TWO_PI
@@ -1259,35 +1367,39 @@ def main():
     q = np.clip((h - h_min) / (h_max - h_min) * 65535.0 + 0.5, 0, 65535).astype("<u2")
     q.tofile(os.path.join(OUT, "height.u16"))
 
-    # ---- river export: the path and its half-width; the game reads levels off the terrain itself
-    riv = [[round(float(RIVER[i, 0]), 2), round(float(RIVER[i, 1]), 2), round(float(half_w[i]), 2)] for i in range(len(RIVER))]
+    # ---- river & world meta export
     meta = {
         "world": WORLD, "n": N, "cell": CELL, "mapN": M,
         "hMin": h_min, "hMax": h_max, "sea": 0.0,
+        "snowline": SNOWLINE,
+        "chineseTowns": False,
         "sun": [float(SUN[0]), float(SUN[1]), float(SUN[2])],
-        "river": riv,
-        "riverLip": lip_i,
-        "lighthouse": list(site) if site else None,
+        "river": rivers_export[0]["points"],
+        "riverLip": rivers_export[0]["lip"],
+        "rivers": rivers_export,
+        "lighthouse": None,
         "stacks": STACKS.tolist(),
         "fjord": FJORD.tolist(),
         "mountain": MOUNTAIN.tolist(),
         "lagoon": LAGOON.tolist(),
+        "skySites": SKY_SITES,
+        "townSites": TOWN_SITES,
         "peak": None,
     }
     pk = np.unravel_index(np.argmax(h), h.shape)
     meta["peak"] = [float(xs[pk[1]]), float(h.max()), float(xs[pk[0]])]
-    with open(os.path.join(OUT, "meta.json"), "w") as f:
-        json.dump(meta, f, indent=1)
-    with open(os.path.join(OUT, "props.json"), "w") as f:
+    with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=1, ensure_ascii=False)
+    with open(os.path.join(OUT, "props.json"), "w", encoding="utf-8") as f:
         json.dump(P.items, f)
-    tick(f"height [{h_min:.0f}, {h_max:.0f}] + meta")
+    tick(f"height [{h_min:.0f}, {h_max:.0f}] peak {meta['peak'][1]:.0f}m + meta")
 
     preview(h, splat, shadow, ao, M)
     tick("preview")
 
 
 def preview(h, splat, shadow, ao, M):
-    """Top-down shaded preview, roughly the palette the game uses."""
+    """Top-down shaded preview with snow mountain and turquoise plunge pools."""
     P = 2048
     hp = resize_f(h, P)
     cell = WORLD / P
@@ -1297,22 +1409,42 @@ def preview(h, splat, shadow, ao, M):
     ndl = np.clip(nrm @ SUN, 0, 1)
     slope = np.hypot(gx, gz)
     sp = np.stack([resize_f(splat[..., c], P) for c in range(4)], -1)
-    grass = np.array([0.36, 0.52, 0.16])
-    rock = np.array([0.42, 0.38, 0.34])
-    sand = np.array([0.86, 0.8, 0.62])
+    grass = np.array([0.24, 0.44, 0.22])
+    rock = np.array([0.26, 0.29, 0.34])
+    snow = np.array([0.92, 0.95, 0.99])
+    sand = np.array([0.84, 0.78, 0.62])
     col = np.broadcast_to(grass, (P, P, 3)).copy()
-    pal = np.array([[0.95, 0.55, 0.75], [0.97, 0.95, 0.9], [0.62, 0.48, 0.9], [0.9, 0.2, 0.16], [0.98, 0.82, 0.2]])
+    pal = np.array([[0.95, 0.64, 0.74], [0.97, 0.96, 0.93], [0.64, 0.56, 0.86], [0.96, 0.84, 0.38], [0.84, 0.30, 0.22]])
     idx = np.clip((sp[..., 1] * 5).astype(int), 0, 4)
     fl = pal[idx]
-    col = col * (1 - sp[..., 0:1] * 0.75) + fl * sp[..., 0:1] * 0.75
-    rk = np.clip((slope - 0.75) / 0.5, 0, 1)[..., None]
+    col = col * (1 - sp[..., 0:1] * 0.68) + fl * sp[..., 0:1] * 0.68
+    rk = np.clip((slope - 0.55) / 0.45, 0, 1)[..., None]
     col = col * (1 - rk) + rock * rk
+    # Snow cover above SNOWLINE on flatter slopes
+    sn = (np.clip((hp - (SNOWLINE - 35.0)) / 95.0, 0, 1) * np.clip((0.92 - slope) / 0.42, 0, 1))[..., None]
+    col = col * (1 - sn) + snow * sn
     bs = np.clip((4.0 - hp) / 2.0, 0, 1)[..., None]
     col = col * (1 - bs) + sand * bs
-    lit = (0.32 + 0.9 * ndl * resize_f(shadow, P)) * (0.5 + 0.5 * resize_f(ao, P))
+    lit = (0.34 + 0.88 * ndl * resize_f(shadow, P)) * (0.52 + 0.48 * resize_f(ao, P))
     col = col * lit[..., None]
-    depth = np.clip(-hp / 30.0, 0, 1)[..., None]
-    water = np.array([0.25, 0.75, 0.72]) * (1 - depth) + np.array([0.03, 0.2, 0.36]) * depth
+    # Highlight river channels and plunge pools in turquoise for easy eyeball verification
+    xs = (np.arange(P) + 0.5) * cell - HALF
+    XX, ZZ = np.meshgrid(xs, xs)
+    for spec, pts in zip(RIVER_SPECS, RIVERS):
+        sub = pts[::4]
+        if spec["pool"] is not None:
+            px, pz, pr = spec["pool"]
+            mask = np.hypot(XX - px, ZZ - pz) < pr
+            col = np.where(mask[..., None], np.array([0.14, 0.68, 0.66]), col)
+        for p0, p1 in zip(sub[:-1], sub[1:]):
+            mx, mz = 0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])
+            ix = int(np.clip((mx + HALF) / cell, 0, P - 1))
+            iz = int(np.clip((mz + HALF) / cell, 0, P - 1))
+            if hp[iz, ix] > 0.5:
+                r = 2
+                col[max(0, iz - r):iz + r + 1, max(0, ix - r):ix + r + 1] = np.array([0.22, 0.72, 0.74])
+    depth = np.clip(-hp / 36.0, 0, 1)[..., None]
+    water = np.array([0.20, 0.68, 0.68]) * (1 - depth) + np.array([0.04, 0.18, 0.34]) * depth
     sea = (hp <= 0)[..., None]
     col = np.where(sea, water, col)
     Image.fromarray(to_u8(np.clip(col, 0, 1) ** (1 / 2.2)), "RGB").save(os.path.join(OUT, "preview.png"))

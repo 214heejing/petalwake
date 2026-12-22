@@ -8,7 +8,7 @@ import { U, World, shared } from '../core/ctx.js';
 import { NOISE, NOISE_TEX, ATMOSPHERE, CLOUD_SHADOW, TERRAIN_LOOKUP, MEADOW, WIND, SHADOW, STRIP, TOWN_SHADOW_V, TOWN_MASK_V } from '../shaders/common.js';
 import { SKY_UNIFORMS } from './sky.js';
 
-const SHARED = [...SKY_UNIFORMS, 'uTime', 'uHeightTex', 'uSplatTex', 'uLightTex', 'uWorld', 'uNoiseTex', 'uWakeTex', 'uWake', 'uWind', 'uShadowTex', 'uShadowMat', 'uShadowOn', 'uRider', 'uStripTex',
+const SHARED = [...SKY_UNIFORMS, 'uTime', 'uHeightTex', 'uSplatTex', 'uLightTex', 'uWorld', 'uNoiseTex', 'uWakeTex', 'uWake', 'uWind', 'uShadowTex', 'uShadowMat', 'uShadowOn', 'uRider', 'uStripTex', 'uSnowline',
   'uTownSh0', 'uTownSh1', 'uTownShM0', 'uTownShM1', 'uTownShP', 'uTownMask0', 'uTownMask1', 'uTownRect0', 'uTownRect1'];
 
 // ----------------------------------------------------------------------------------------
@@ -114,6 +114,7 @@ const GRASS_VERT = /* glsl */`
 precision highp float;
 uniform float uTime;
 uniform float uSegs;
+uniform float uSnowline;
 uniform vec2 uBlade;    // width, height
 uniform float uLeanK;
 ${NOISE}
@@ -139,8 +140,9 @@ void main(){
   vec4 splat = textureLod(uSplatTex, uv, 0.0);
   vec4 light = textureLod(uLightTex, uv, 0.0);
   vec3 root = vec3(xz.x, y, xz.y);
-  // in a town nothing grows on the paving, and the houses' shadows fall on what does grow
+  // in a town nothing grows on the paving, and nothing grows above the snowline
   splat.a *= 1.0 - smoothstep(0.08, 0.5, townMaskV(xz).a);
+  splat.a *= smoothstep(uSnowline - 25.0, uSnowline - 115.0, y);
   light.r *= townShadowV(root + vec3(0.0, 0.35, 0.0));
   float d = distance(root, uCamPos);
   float cover = splat.a;
@@ -251,6 +253,7 @@ void main(){
 const FLOWER_VERT = /* glsl */`
 precision highp float;
 uniform float uTime;
+uniform float uSnowline;
 uniform vec4 uShell;    // candidates per m2 in this shell; fade-in start, fade-in end; hand-over distance
 uniform vec2 uField;    // candidates per m2 near the eye, distance at which thinning starts
 ${NOISE}
@@ -280,8 +283,9 @@ void main(){
   vec4 splat = textureLod(uSplatTex, uv, 0.0);
   vec4 light = textureLod(uLightTex, uv, 0.0);
   vec3 root = vec3(xz.x, y, xz.y);
-  // in a town nothing grows on the paving, and the houses' shadows fall on what does grow
+  // in a town nothing grows on the paving, and no flowers above the snowline
   splat.a *= 1.0 - smoothstep(0.08, 0.5, townMaskV(xz).a);
+  splat.a *= smoothstep(uSnowline - 45.0, uSnowline - 140.0, y);
   light.r *= townShadowV(root + vec3(0.0, 0.35, 0.0));
   float d = distance(root, uCamPos);
   // flowers gather in drifts: denser splat -> more of the candidates bloom
