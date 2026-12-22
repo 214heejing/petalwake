@@ -712,45 +712,65 @@ void main() {
   float wetW = smoothstep(0.18, 0.75, vCol.b);
   float topMask = smoothstep(0.56, 0.80, N.y) * smoothstep(0.08, 0.55, vCol.a + plazaW + wetW);
 
-  // ---- triplanar stratified cliff & karst rock (same 1024px arrays as ground island!)
+  // ---- triplanar carved granite & weathered cliff stone (uses real 1024px PBR normals + stone albedo!)
   vec3 b = pow(abs(N), vec3(4.5)); b /= max(b.x + b.y + b.z, 1e-4);
-  float bed = P.y + (nzA.a - 0.5) * 4.0;
-  float slide = (ntex(vec2(bed * 0.55, 2.7)).r - 0.5) * 12.0;
-  vec2 uvx = vec2(P.z + slide, bed) / 14.0;
-  vec2 uvz = vec2(P.x + slide, bed) / 14.0;
-  vec2 dxx = vec2(dPx.z, dPx.y) / 14.0, dyx = vec2(dPy.z, dPy.y) / 14.0;
-  vec2 dxz = vec2(dPx.x, dPx.y) / 14.0, dyz = vec2(dPy.x, dPy.y) / 14.0;
-  Mat cx = samp(L_CLIFF, uvx, dxx, dyx);
-  Mat cz = samp(L_CLIFF, uvz, dxz, dyz);
-  Mat rx = sampS(L_ROCK, uvx * 1.4, dxx * 1.4, dyx * 1.4);
-  Mat rz = sampS(L_ROCK, uvz * 1.4, dxz * 1.4, dyz * 1.4);
-  Mat ry = sampS(L_ROCK, P.xz / 8.5, dPx.xz / 8.5, dPy.xz / 8.5);
+  vec2 uvx = vec2(P.z, P.y) / 11.0;
+  vec2 uvz = vec2(P.x, P.y) / 11.0;
+  vec2 dxx = vec2(dPx.z, dPx.y) / 11.0, dyx = vec2(dPy.z, dPy.y) / 11.0;
+  vec2 dxz = vec2(dPx.x, dPx.y) / 11.0, dyz = vec2(dPy.x, dPy.y) / 11.0;
+  // Blend two scales of L_ROCK so stone crags stay crisp close-up AND from 1 km away
+  Mat rx1 = sampS(L_ROCK, uvx, dxx, dyx);
+  Mat rz1 = sampS(L_ROCK, uvz, dxz, dyz);
+  Mat rx2 = sampS(L_ROCK, uvx * 0.34 + 0.27, dxx * 0.34, dyx * 0.34);
+  Mat rz2 = sampS(L_ROCK, uvz * 0.34 + 0.27, dxz * 0.34, dyz * 0.34);
+  Mat ry = sampS(L_ROCK, P.xz / 10.0, dPx.xz / 10.0, dPy.xz / 10.0);
+  // Subtle L_CLIFF grain (25%) for natural craggy fissures without horizontal zebra stripes
+  Mat cx = sampS(L_CLIFF, uvx * 0.9 + 0.13, dxx * 0.9, dyx * 0.9);
+  Mat cz = sampS(L_CLIFF, uvz * 0.9 + 0.13, dxz * 0.9, dyz * 0.9);
+  float farK = smoothstep(140.0, 720.0, dist);
   float wsum = max(b.x + b.z, 1e-4);
-  // Lift dark shale into warm weathered Zhangjiajie quartz-sandstone (break repetitive horizontal layer stripes!)
-  vec3 shaleC = (cx.c * b.x + cz.c * b.z) / wsum * vec3(2.02, 2.08, 2.04);
-  vec3 stoneC = (rx.c * b.x + rz.c * b.z) / wsum * vec3(0.82, 0.76, 0.66);
-  float unit = smoothstep(0.32, 0.66, ntex(vec2(bed * 0.16 + P.x * 0.08 + P.z * 0.08, 9.0)).g);
-  vec3 wallC = mix(shaleC, stoneC, unit);
-  // Subtle laterally-broken bedding variation instead of loud cake stripes
-  float band = 0.95 + 0.10 * ntex(vec2(bed * 1.1 + P.x * 0.25, P.z * 0.25 + 17.0)).b;
-  wallC *= band;
-  // Crisp vertical quartz-sandstone columnar cracks, fissures & dark rain streaks running top-to-bottom!
-  float vCoord = dot(P.xz, vec2(0.76, 0.65));
-  float vCoord2 = dot(P.xz, vec2(-0.62, 0.78));
-  float crack1 = smoothstep(0.62, 0.88, ntex(vec2(vCoord * 1.65, P.y * 0.085)).r);
-  float crack2 = smoothstep(0.58, 0.86, ntex(vec2(vCoord2 * 3.85 + 11.0, P.y * 0.055)).g);
-  float rainStreak = ntex(vec2(vCoord * 2.4 + 4.0, P.y * 0.07)).a;
-  wallC *= mix(1.0, 0.46, max(crack1 * 0.65, crack2 * 0.52));
-  wallC *= mix(0.74, 1.08, smoothstep(0.28, 0.74, rainStreak));
-  // Lush clinging emerald cliff moss & hanging ferns on upper ledges and vertical ribs
-  float moss = smoothstep(0.08, 0.56, N.y) * smoothstep(0.32, 0.68, nzB.r * 0.55 + nzA.b * 0.45);
-  wallC = mix(wallC, meadowGreen(0.45 + 0.35 * nzB.g) * 0.85, moss * 0.86);
-  vec3 rockC = mix(ry.c * vec3(0.66, 0.64, 0.58), wallC, saturate((b.x + b.z) * 1.25));
-  float rockH = mix(ry.h, mix(cx.h, rx.h, unit), saturate((b.x + b.z) * 1.25));
-  float rockR = 0.80;
+  vec3 r1C = (rx1.c * b.x + rz1.c * b.z) / wsum;
+  vec3 r2C = (rx2.c * b.x + rz2.c * b.z) / wsum;
+  float r1H = (rx1.h * b.x + rz1.h * b.z) / wsum;
+  float r2H = (rx2.h * b.x + rz2.h * b.z) / wsum;
+  vec3 stoneC = mix(r1C, r2C, 0.32 + 0.32 * farK);
+  float stoneH = mix(r1H, r2H, 0.32 + 0.32 * farK);
+  vec3 cliffGrain = (cx.c * b.x + cz.c * b.z) / wsum;
+  float cliffH = (cx.h * b.x + cz.h * b.z) / wsum;
+
+  // Natural weathered grey-brown granite stone (desaturated warm/cool mineral variation, NO blue/green tint wash!)
+  float stoneLum = dot(stoneC, vec3(0.299, 0.587, 0.114));
+  vec3 baseStone = mix(vec3(stoneLum), stoneC, 0.45);
+  vec3 blotch = ntexA(P.xz * 0.65 + P.y * 0.28).rgb;
+  vec3 warmGranite = vec3(0.96, 0.91, 0.83);
+  vec3 coolGranite = vec3(0.76, 0.77, 0.79);
+  vec3 wallC = baseStone * mix(coolGranite, warmGranite, smoothstep(0.28, 0.76, blotch.r)) * 0.98;
+  // Blend subtle dark weathered shale grain into cracks and crevices
+  float fissure = smoothstep(0.55, 0.22, cliffH * 0.6 + stoneH * 0.4);
+  wallC = mix(wallC, cliffGrain * vec3(1.15, 1.12, 1.06), 0.22 + 0.22 * fissure);
+  // Crisp rust/lichen weathering patches & crevice height bevel
+  wallC *= mix(vec3(0.78, 0.79, 0.81), vec3(1.14, 1.06, 0.95), smoothstep(0.32, 0.78, blotch.g));
+  wallC *= 0.68 + 0.56 * stoneH;
+  // Subtle mineral dust/scree on flatter ledges facing upward near the rim (keep moss strictly at top edge!)
+  float side = saturate((b.x + b.z) * 1.25);
+  vec3 underC = ry.c * mix(coolGranite, warmGranite, 0.42) * 0.90;
+  vec3 rockC = mix(underC, wallC, side);
+  // Restrict moss ONLY to the upper shoulder collar right under the meadow rim
+  float rimMoss = smoothstep(0.38, 0.72, N.y) * smoothstep(0.32, 0.72, nzB.r * 0.55 + nzA.b * 0.45) * smoothstep(0.05, 0.45, vCol.a + 0.25);
+  rockC = mix(rockC, meadowGreen(0.40 + 0.30 * nzB.g) * 0.78, rimMoss * 0.75);
+  float rockH = mix(ry.h, stoneH, side);
+  float rockR = 0.86;
+
+  // Apply real whiteout triplanar normal mapping so fractured rock facets catch crisp directional light!
+  vec2 wnx = mix(rx1.n * 1.45, cx.n * 1.35, 0.25);
+  vec2 wnz = mix(rz1.n * 1.45, cz.n * 1.35, 0.25);
+  vec3 rnx = vec3(0.0, wnx.y, wnx.x);
+  vec3 rnz = vec3(wnz.x, wnz.y, 0.0);
+  vec3 rny = vec3(ry.n.x, 0.0, ry.n.y) * 1.1;
+  vec3 rockN = normalize(N + (rnx * b.x + rnz * b.z + rny * b.y) * (1.0 - farK * 0.45));
 
   // wet darkened rock inside sky lakes & spillway channels
-  rockC *= mix(1.0, 0.52, wetW);
+  rockC *= mix(1.0, 0.48, wetW);
   rockR = mix(rockR, 0.18, wetW);
 
   // ---- top meadow (painted-valley-sunset brushwork + Xianxia blossom wash)
@@ -770,28 +790,37 @@ void main() {
   Mat mf = sampS(L_FLAG, P.xz / 4.2, dPx.xz / 4.2, dPy.xz / 4.2);
   vec3 flagC = mf.c * vec3(1.06, 1.02, 0.96);
 
-  vec3 col = mix(rockC, meadowC, topMask * (1.0 - wetW));
-  col = mix(col, flagC, plazaW * smoothstep(0.55, 0.80, N.y));
-  float rough = mix(rockR, 0.88, topMask * (1.0 - wetW));
-  rough = mix(rough, 0.72, plazaW);
+  float grassAmt = topMask * (1.0 - wetW);
+  float plazaAmt = plazaW * smoothstep(0.55, 0.80, N.y);
+  vec3 col = mix(rockC, meadowC, grassAmt);
+  col = mix(col, flagC, plazaAmt);
+  vec3 Nlit = normalize(mix(rockN, N, max(grassAmt, plazaAmt) * 0.75));
+  float rough = mix(rockR, 0.88, grassAmt);
+  rough = mix(rough, 0.72, plazaAmt);
 
-  // ---- lighting with wrap diffuse + strong sky/cloud ambient bounce so backlit cliffs read vividly!
+  // ---- crisp directional stone lighting + neutral crevice AO & gentle bounce (no pastel cyan wash!)
   float cs = cloudShadow(P.xz, uTime);
   float sh = cs * riderShadow(P);
-  float ndl = dot(N, uSunDir);
-  float dif = saturate((ndl + 0.45) / 1.45);
-  float aoSoft = mix(0.62, 1.0, ao);
-  vec3 amb = mix(uAmbGround * 1.55 + uSkyHorizon * 0.35, uAmbSky * 1.30, N.y * 0.5 + 0.5) * aoSoft * (0.78 + 0.38 * rockH);
-  // bounce off bright clouds & sunlit ocean below floating undersides
-  float under = smoothstep(0.25, -0.75, N.y);
-  amb += (uSkyHorizon * 0.48 + uSunColor * 0.08) * under * aoSoft;
-  // subtle atmospheric rim light from sun halo so silhouettes gleam against the sky
-  float rim = pow(1.0 - saturate(dot(N, V)), 3.0) * 0.22;
-  vec3 lit = col * (uSunColor * 0.82 * dif * sh + amb) + uSkyHorizon * rim * col * 1.6;
+  float ndl = dot(Nlit, uSunDir);
+  float softRock = max(grassAmt, 0.16);
+  float dif = saturate((ndl + 0.36 * softRock) / (1.0 + 0.36 * softRock));
+  float cav = mix(0.48 + 0.52 * rockH, 1.0, max(grassAmt, plazaAmt));
+  float aoSoft = mix(0.46, 1.0, ao);
+  // Neutral stone-friendly ambient so backlit mountain ridges remain clearly rocky, never cyan
+  float skyLuma = dot(uAmbSky, vec3(0.299, 0.587, 0.114));
+  vec3 ambCool = mix(vec3(skyLuma), uAmbSky, 0.42);
+  vec3 amb = mix(uAmbGround * 1.18 + vec3(0.08, 0.08, 0.085), ambCool * 1.05, Nlit.y * 0.5 + 0.5) * aoSoft * cav;
+  // Subtle warm-neutral cloud underside fill so inverted peaks show sculpted 3D granite facets
+  float under = smoothstep(0.18, -0.82, N.y);
+  vec3 hzNeutral = mix(vec3(dot(uSkyHorizon, vec3(0.299, 0.587, 0.114))), uSkyHorizon, 0.35);
+  amb += hzNeutral * 0.22 * under * aoSoft * cav;
+  // Very restrained rim light to separate ridges from sky without turning stone blue
+  float rim = pow(1.0 - saturate(dot(Nlit, V)), 3.5) * 0.10;
+  vec3 lit = col * (uSunColor * 0.96 * dif * sh + amb) + hzNeutral * rim * col * 0.65;
 
-  // subtle wet/stone specular
+  // subtle rock sheen / wet stone specular
   vec3 H = normalize(uSunDir + V);
-  float spec = pow(saturate(dot(N, H)), mix(12.0, 96.0, 1.0 - rough)) * (0.04 + 0.24 * wetW);
+  float spec = pow(saturate(dot(Nlit, H)), mix(14.0, 96.0, 1.0 - rough)) * (0.04 + 0.26 * wetW);
   lit += uSunColor * spec * sh * saturate(ndl);
 
   gl_FragColor = vec4(applyAtmosphere(lit, P), 1.0);

@@ -551,6 +551,21 @@ void main(){
   meadow = mix(meadow, fcol, saturate(tintAmt));
   Mat m; m.c = meadow; m.h = mg.h; m.n = mg.n * 0.6 * nearK; m.r = 0.92;
 
+  // ---- riverbanks & damp streambeds (tight threshold so pebbles hug ONLY the 5 real rivers, never dry gullies!)
+  float bankW = smoothstep(0.52, 0.84, wet + (nzB.r - 0.5) * 0.10) * (1.0 - lowW * 0.78);
+  if (bankW > 0.002){
+    Mat mp = sampS(L_PEB, P.xz / 2.2, dPx.xz / 2.2, dPy.xz / 2.2);
+    Mat mr = sampS(L_SCREE, P.xz / 4.8 + 0.19, dPx.xz / 4.8, dPy.xz / 4.8);
+    float damp = smoothstep(0.62, 0.92, wet);
+    vec3 bankCol = mix(mr.c * vec3(0.82, 0.79, 0.72), mp.c * vec3(0.95, 0.94, 0.90), smoothstep(0.56, 0.86, wet + (nzA.g - 0.5) * 0.16));
+    bankCol *= mix(0.88, 0.52, damp);
+    Mat mb;
+    mb.c = bankCol;
+    mb.h = mix(mr.h, mp.h, 0.55);
+    mb.n = mix(mr.n, mp.n, 0.55);
+    mb.r = mix(0.68, 0.22, damp);
+    m = mixMat(m, mb, hblend(bankW * 0.85, m.h, mb.h, 1.1));
+  }
   // ---- scree on the high slopes
   if (screeW > 0.002){
     Mat ms = sampS(L_SCREE, P.xz / 3.4, dPx.xz / 3.4, dPy.xz / 3.4);
