@@ -108,6 +108,10 @@ export class Landing {
     const g = this.game, f = g.flight;
     let h = Math.max(g.terrain.heightAt(x, z), 0);
     if (f.river) { const r = f.river.levelAt(x, z); if (r > h) h = r; }
+    if (f.skySolids) {
+      const st = f.skySolids.topAt(x, z, pad ? pad.pos.y + 18 : f.pos.y + 12);
+      if (st > h) h = st;
+    }
     if (f.solid) {
       // (on the pad itself its own floor is the truth: the grid of roof heights is too coarse to
       // tell a mark painted at the foot of a wall from the wall)
@@ -176,7 +180,7 @@ export class Landing {
    */
   _standoff(pad, dir, reach) {
     const S = this.game.flight.solid;
-    if (!S) return 0;
+    if (!S || pad?.isSky) return 0;
     const dx = Math.sin(dir), dz = -Math.cos(dir);
     for (let d = 0; d <= reach; d += 0.25) {
       if (S.heightAt(pad.pos.x + dx * d, pad.pos.z + dz * d) > pad.pos.y + LAND.WALL) return clamp(reach - d + 0.25, 0, reach + 0.25);
@@ -190,7 +194,7 @@ export class Landing {
    */
   _openArc(pad, dist, height) {
     const S = this.game.flight.solid, T = this.game.terrain;
-    if (!S) return null;
+    if (!S || pad?.isSky) return null;
     const N = 36, open = [], F = this.focus;
     let all = true;
     for (let k = 0; k < N; k++) {

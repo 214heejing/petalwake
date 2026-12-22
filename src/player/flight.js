@@ -92,11 +92,18 @@ export class Flight {
     return s > h ? s : h;
   }
 
-  /** The roof at (x, z) if something flying at height y would skim over it; -1e9 if it would not. */
+  /** The roof or floating sky-island deck at (x, z) if something flying at height y would skim over it; -1e9 if it would not. */
   _roofAt(x, z, y) {
-    if (!this.solid) return -1e9;
-    const top = this.solid.heightAt(x, z);
-    return top > NONE && y >= top - STEP ? top : -1e9;
+    let best = -1e9;
+    if (this.solid) {
+      const top = this.solid.heightAt(x, z);
+      if (top > NONE && y >= top - STEP) best = top;
+    }
+    if (this.skySolids) {
+      const skyTop = this.skySolids.topAt(x, z, y);
+      if (skyTop > best) best = skyTop;
+    }
+    return best;
   }
 
   /** Turn the heading so it runs along a wall with horizontal normal (nx, nz). */
@@ -450,6 +457,17 @@ export class Flight {
     }
     // buildings: the same again
     if (this.solid) this._solidWalls(dt, hs, hx, hz);
+    // floating sky islands (3D suspended rock undersides & cliffs)
+    if (this.skySolids && this.skySolids.collide(this.pos, 1.4, this._n)) {
+      const n = this._n;
+      if (n.y < -0.5) {
+        if (this.pitch > 0) this.pitch = damp(this.pitch, -0.15, 8, dt);
+      } else {
+        const d = this.fwd.x * n.x + this.fwd.z * n.z;
+        if (d < 0) this._slide(n.x, n.z, 1, dt);
+      }
+      if (this.bump < 0.2) { this.bump = 0.6; this.speed *= 0.92; }
+    }
     // stones, trees and the lighthouse: slide around them
     if (this.props && this.props.collide(this.pos, 0.9, this._n)) {
       const n = this._n, d = this.fwd.x * n.x + this.fwd.z * n.z;

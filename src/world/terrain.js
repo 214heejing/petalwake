@@ -160,6 +160,7 @@ export class Terrain {
     U.uWorld.value.set(meta.world, 1 / meta.world, 1 / N, Math.log2((this.leaf / GRID) / meta.cell));
     U.uSunDir.value.fromArray(meta.sun).normalize();
 
+    this.mats = mats;
     this._buildMinMax();
     this._buildMesh(mats);
   }

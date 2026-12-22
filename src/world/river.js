@@ -423,9 +423,9 @@ void main(){
   vec3 col = mix(bed, sky, clamp(fres * 1.08 + 0.14, 0.0, 0.92));
   vec3 H = normalize(uSunDir + V);
   col += uSunColor * pow(saturate(dot(N, H)), 380.0) * 1.8 * sun;
-  // subtle dark rim where bank meets jade water (painted-valley-sunset touch)
-  col = mix(vec3(0.05, 0.14, 0.11) * lightIn, col, smoothstep(0.05, 0.45, depth));
-  float alpha = smoothstep(0.0, 0.22, depth);
+  // soft rim where water meets basin shore (blends cleanly into emerald ground bank)
+  col = mix(vec3(0.05, 0.16, 0.12) * lightIn, col, smoothstep(0.08, 0.55, depth));
+  float alpha = smoothstep(0.0, 0.65, depth);
   col = applyAtmosphere(col, P);
   gl_FragColor = vec4(col, alpha);
 }

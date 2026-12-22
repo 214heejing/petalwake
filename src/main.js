@@ -18,6 +18,7 @@ import { VortexWake } from './fx/vortex.js';
 import { Strip } from './fx/strip.js';
 import { WindFX } from './fx/windfx.js';
 import { River } from './world/river.js';
+import { SkyIslands } from './world/skyislands.js';
 import { Props } from './world/props.js';
 import { Town } from './world/town.js';
 import { Sound } from './audio/audio.js';
@@ -159,7 +160,11 @@ async function boot() {
   const cranes = (game.cranes = new Cranes());
   world.add(cranes.mesh);
 
-  setLoad(0.9, '正在唤醒御风灵器…');
+  setLoad(0.84, '正在升起浮空仙山与天瀑…');
+  const skyIslands = (game.skyIslands = await SkyIslands.load(renderer, terrain, sky));
+  world.add(skyIslands.group);
+
+  setLoad(0.92, '正在唤醒御风灵器…');
   const rider = (game.rider = await riderLoad);
   pipeline.overlay.add(rider.group, rider.lights);
   pipeline.overlay.environment = sky.bakeEnvironment(renderer);
@@ -178,6 +183,7 @@ async function boot() {
   const flight = (game.flight = new Flight(terrain));
   flight.river = river;
   flight.props = props;
+  flight.skySolids = skyIslands;
   fx.river = river;
   const c = titleCircuit();
   flight.place(c.x, c.z, c.agl, c.yaw);
@@ -322,6 +328,7 @@ function advance(dt, ctl) {
   const trail = THREE.MathUtils.clamp((flight.speed - 34) / 26, 0, 1) * 0.42 + flight.boosting * 0.5;
   fx.updateRibbons(dt, _bl, _br, camera.position, trail);
   game.river.update(dt, fx.sprites, camera.position, fx.sunTint(rider.sunVis));
+  game.skyIslands?.update(dt, t, fx.sprites, camera.position, fx.sunTint(rider.sunVis));
   game.cranes?.update(t);
   game.town.ambient(dt, fx, camera);
   U.uRider.value.set(flight.pos.x, flight.pos.y, flight.pos.z, flight.speed);
@@ -349,7 +356,7 @@ function step(dt) {
   advance(dt, game.override || (game.state === 'play' ? input : autopilot()));
   applyFov();
   const f = game.flight;
-  game.sound.update(dt, { speed: f.speed, boosting: f.boosting, contact: game.fx.contact, surface: game.fx.surface, roll: f.roll, shore: Math.max(shoreNear(dt), (game.river.near || 0) * 1.6), agl: f.agl * (game.river.near > 0.2 ? 0.2 : 1) });
+  game.sound.update(dt, { speed: f.speed, boosting: f.boosting, contact: game.fx.contact, surface: game.fx.surface, roll: f.roll, shore: Math.max(shoreNear(dt), (game.river.near || 0) * 1.6, (game.skyIslands?.near || 0) * 1.8), agl: f.agl * (Math.max(game.river.near || 0, game.skyIslands?.near || 0) > 0.2 ? 0.2 : 1) });
   hud(dt);
 }
 
@@ -396,6 +403,8 @@ function shoreNear(dt) {
 }
 function placeName() {
   const p = game.flight.pos, m = game.terrain.meta, T = game.terrain;
+  const skyName = game.skyIslands?.nameAt(p.x, p.z, p.y);
+  if (skyName) return skyName;
   const ground = T.heightAt(p.x, p.z);
   const town = game.town.nameAt(p.x, p.z);
   if (town) return town;
