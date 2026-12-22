@@ -19,6 +19,7 @@ import { Strip } from './fx/strip.js';
 import { WindFX } from './fx/windfx.js';
 import { River } from './world/river.js';
 import { SkyIslands } from './world/skyislands.js';
+import { PaintedTrees } from './world/paintedTrees.js';
 import { Props } from './world/props.js';
 import { Town } from './world/town.js';
 import { Sound } from './audio/audio.js';
@@ -164,6 +165,10 @@ async function boot() {
   const skyIslands = (game.skyIslands = await SkyIslands.load(renderer, terrain, sky));
   world.add(skyIslands.group);
 
+  setLoad(0.88, '正在栽植十里桃林与古木…');
+  const trees = (game.trees = new PaintedTrees(terrain, river, skyIslands.treePlacements));
+  world.add(trees.group);
+
   setLoad(0.92, '正在唤醒御风灵器…');
   const rider = (game.rider = await riderLoad);
   pipeline.overlay.add(rider.group, rider.lights);
@@ -183,6 +188,7 @@ async function boot() {
   const flight = (game.flight = new Flight(terrain));
   flight.river = river;
   flight.props = props;
+  flight.trees = trees;
   flight.skySolids = skyIslands;
   fx.river = river;
   const c = titleCircuit();

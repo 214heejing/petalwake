@@ -29,7 +29,7 @@ export class River {
       uCloudTex: sky.cloudTex,
       uCloudOn: sky.cloudOn,
     };
-    this.material = new THREE.ShaderMaterial({ uniforms: riverUniforms, vertexShader: RIVER_VERT, fragmentShader: RIVER_FRAG, side: THREE.DoubleSide });
+    this.material = new THREE.ShaderMaterial({ uniforms: riverUniforms, vertexShader: RIVER_VERT, fragmentShader: RIVER_FRAG, side: THREE.DoubleSide, transparent: true, depthWrite: false });
     this.fallMat = new THREE.ShaderMaterial({
       uniforms: { ...shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex', 'uLightTex', 'uWorld') },
       vertexShader: FALL_VERT, fragmentShader: FALL_FRAG, side: THREE.DoubleSide, alphaToCoverage: true,
@@ -86,7 +86,7 @@ export class River {
       if (level < Infinity && bed < level - DEPTH - 4.0) { end = i; hitBrink = true; break; }
       level = Math.min(level, bed + DEPTH);
       rows[i].y = Math.max(level, 0.12);
-      if (bed < 0.25 && i > 4) { end = i; break; }
+      if (bed < -1.8 && i > 4) { end = i; break; }
     }
     const allR = rows.slice(0, end);
     if (allR.length < 2) return;
@@ -374,7 +374,10 @@ void main(){
   vec3 foamCol = vec3(0.92, 0.96, 0.99) * (uSunColor * 0.30 * (0.25 + 0.75 * sun) + uAmbSky * 0.64);
   col = mix(col, foamCol, saturate(foam));
   col = applyAtmosphere(col, P);
-  gl_FragColor = vec4(col, 1.0);
+  // Blend the river mouth smoothly into the ocean bay instead of ending at a hard line
+  float estuaryAlpha = smoothstep(-1.1, 0.35, bed);
+  float shoreAlpha = camD < 140.0 ? smoothstep(-0.02, 0.08, P.y - bed) : 1.0;
+  gl_FragColor = vec4(col, estuaryAlpha * shoreAlpha);
 }
 `;
 

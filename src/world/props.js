@@ -13,7 +13,9 @@ export class Props {
   static async load(base = './assets') {
     const placements = await fetch(`${base}/terrain/props.json`).then((r) => r.json());
     const loader = new GLTFLoader();
-    const loaded = await Promise.all(Object.keys(placements).map(async (name) => {
+    // Skip legacy tree.glb — replaced by procedural painterly trees (world/paintedTrees.js)
+    const keys = Object.keys(placements).filter((name) => name !== 'tree');
+    const loaded = await Promise.all(keys.map(async (name) => {
       const [gltf, info] = await Promise.all([loader.loadAsync(`${base}/models/${name}.glb`), fetch(`${base}/models/${name}.json`).then((r) => r.json())]);
       return { name, gltf, info, list: placements[name] };
     }));

@@ -145,9 +145,9 @@ void main(){
   splat.a *= smoothstep(uSnowline - 25.0, uSnowline - 115.0, y);
   light.r *= townShadowV(root + vec3(0.0, 0.35, 0.0));
   float d = distance(root, uCamPos);
-  float cover = splat.a;
+  float cover = saturate(splat.a * 1.38 + 0.18 * smoothstep(3.8, 7.5, y) * smoothstep(uSnowline - 60.0, uSnowline - 150.0, y));
   // ragged edges: blades thin out before the sward ends
-  float keep = step(rnd.z, cover * 1.25) * smoothstep(0.02, 0.5, cover);
+  float keep = step(rnd.z, cover * 1.35) * smoothstep(0.02, 0.42, cover);
   float fade = lodFade(d) * keep;
   // nothing to draw here (bare ground, or outside this shell): skip the wind and wake lookups
   if (fade <= 0.0){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -290,8 +290,8 @@ void main(){
   float d = distance(root, uCamPos);
   // flowers gather in drifts: denser splat -> more of the candidates bloom
   vec4 r2 = hash42(xz * 3.7 + 1.9);
-  float dens = splat.r * splat.a;
-  float keep = step(r2.x, dens * 1.08) * step(0.03, dens);
+  float dens = saturate(splat.r * 1.55 + 0.24 * smoothstep(260.0, 120.0, y)) * splat.a;
+  float keep = step(r2.x, dens * 1.18) * step(0.02, dens);
   // ---- one continuous field across the shells. Each flower has a rank; the fraction of this
   // shell's candidates that should show falls with distance, and a flower shrinks into the ground
   // as the threshold reaches its rank rather than popping. Where two shells overlap, one's share
@@ -528,7 +528,7 @@ export class Meadow {
         const i = (z * S + x) * 4;
         const a = px[i + 3];
         if (a > mg) mg = a;
-        const f = (px[i] * a) >> 8;
+        const f = Math.min(255, ((px[i] * 1.55 + 48) * a) >> 8);
         if (f > mf) mf = f;
       }
       grass[gz * G + gx] = mg; flower[gz * G + gx] = mf;
@@ -538,7 +538,7 @@ export class Meadow {
     const G = this.G, s = G / World.size;
     const gx0 = Math.max(0, Math.floor((x0 + World.half) * s)), gx1 = Math.min(G - 1, Math.floor((x0 + size + World.half) * s));
     const gz0 = Math.max(0, Math.floor((z0 + World.half) * s)), gz1 = Math.min(G - 1, Math.floor((z0 + size + World.half) * s));
-    for (let z = gz0; z <= gz1; z++) for (let x = gx0; x <= gx1; x++) if (grid[z * G + x] > 6) return true;
+    for (let z = gz0; z <= gz1; z++) for (let x = gx0; x <= gx1; x++) if (grid[z * G + x] > 3) return true;
     return false;
   }
 

@@ -468,8 +468,18 @@ export class Flight {
       }
       if (this.bump < 0.2) { this.bump = 0.6; this.speed *= 0.92; }
     }
-    // stones, trees and the lighthouse: slide around them
+    // stones, procedural trees and the lighthouse: slide around them
     if (this.props && this.props.collide(this.pos, 0.9, this._n)) {
+      const n = this._n, d = this.fwd.x * n.x + this.fwd.z * n.z;
+      if (d < 0) {
+        const rx = this.fwd.x - 1.5 * d * n.x, rz = this.fwd.z - 1.5 * d * n.z;
+        let dy = Math.atan2(rx, -rz) - this.yaw;
+        dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        this.yaw += dy * Math.min(1, dt * 16);
+        if (this.bump < 0.2) { this.bump = 1; this.speed *= 0.9; }
+      }
+    }
+    if (this.trees && this.trees.collide(this.pos, 0.9, this._n)) {
       const n = this._n, d = this.fwd.x * n.x + this.fwd.z * n.z;
       if (d < 0) {
         const rx = this.fwd.x - 1.5 * d * n.x, rz = this.fwd.z - 1.5 * d * n.z;

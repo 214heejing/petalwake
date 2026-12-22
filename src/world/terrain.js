@@ -527,7 +527,7 @@ void main(){
   // head-on you see the grass between the flowers; at a glancing angle the heads close ranks
   float glance = 1.0 - saturate(dot(V, N));
   float dapple = 0.62 + 0.62 * (ntexA(P.xz * 0.31 + 2.0).b * 0.6 + nzA.r * 0.4);
-  float tintAmt = flowers * dapple * mix(0.44, mix(0.50, 0.88, glance * glance), 1.0 - nearK) * mix(0.55 + 0.9 * speck, 1.0, smoothstep(40.0, 260.0, dist));
+  float tintAmt = saturate(flowers * 1.45 + 0.18 * splat.a * smoothstep(260.0, 120.0, P.y)) * dapple * mix(0.48, mix(0.56, 0.90, glance * glance), 1.0 - nearK) * mix(0.55 + 0.9 * speck, 1.0, smoothstep(40.0, 260.0, dist));
   // where the wake has torn the petals off there is no flower colour left, only the green
   tintAmt *= 1.0 - strippedFiltered(uv);
   // in a town: streets and squares are paved, and nothing flowers where people walk

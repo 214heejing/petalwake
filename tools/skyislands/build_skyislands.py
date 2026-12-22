@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
 """
-Phase 2A floating sky-island generator for Blender 5.3.
-Sculpts 7 organic, natural Chinese Xianxia floating islands (no vertical tin-can walls, no sawtooth bottom spikes):
-  - 2 broad tray-style immortal mountains (青云仙山, 飞霞仙山) with leveled reserved palace
-    terraces, large carved sky lakes, spillway notches, massive waterfalls feeding the exact
-    ground plunge pools, viewing pavilions, trees, grass & hanging vines.
-  - 5 Avatar-style hanging karst spires (问剑孤峰, 蓬莱浮峰, 望海灵峰, 青云伴峰·东/西)
-    with lush tops, hanging vines, pavilions and slender sky streams.
-  - 1 hexagonal Chinese viewing pavilion (pavilion.glb) with upturned flying eaves.
+Phase 2A (Upgraded) floating sky-island generator for Blender 5.3.
+Sculpts 14 widely dispersed, diverse Chinese Xianxia floating islands across the 10 km x 10 km
+3-island archipelago using 5 distinct rock archetypes:
+  1. grand_sect   : colossal multi-lobe sect peak (青云主峰) with 3 asymmetric karst roots,
+                    stepped shelves, orbiting rock shards, huge palace reserve plateau, large
+                    emerald sky lake, and massive waterfall into 青云灵潭 (-640, 320).
+  2. broad_tray   : wide flat tray mountains (飞霞仙山, 听松浮屿) with sky lakes & cascades.
+  3. karst_pillar : tall slender Avatar/Zhangjiajie hanging pillars (问剑孤峰, 东海石柱,
+                    西海灵柱, 北海东峰, 青云侧峰).
+  4. stepped_crag : terraced cliff mesas with wedge keels (北海岩台, 望海悬崖, 南海云门).
+  5. split_cluster: twin-body floating mountains with prominent secondary hanging pinnacles
+                    (蓬莱双峰, 雪山东屿, 南海西屿).
 
-Exports .glb meshes + manifest.json directly into assets/skyislands/.
+Also exports:
+  - pavilion.glb (hexagonal Chinese viewing pavilion with upturned flying eaves)
+  - ~7,500 grassSpots for dense grass & flower seas on every floating island
+  - ~260 tree placements [x, y, z, yaw, scale, kind] (kind 0..4 matching PaintedTrees)
+  - manifest.json in assets/skyislands/
 """
 import json
 import math
@@ -75,177 +83,353 @@ def to_bl(lx, ly, lz):
 
 
 ISLAND_SPECS = [
+    # ------------------------------------------------------------------ 1. Grand Sect Peak
     {
         "id": "qingyun",
-        "name": "青云仙山",
-        "kind": "tray",
-        "pos": [-640.0, 370.0, 175.0],
-        "rx": 172.0,
-        "rz": 124.0,
-        "depth": 115.0,
+        "name": "青云主峰",
+        "kind": "grand_sect",
+        "pos": [-640.0, 385.0, 110.0],
+        "rx": 255.0,
+        "rz": 195.0,
+        "depth": 148.0,
         "seed": 101,
-        "plaza": {"lx": -34.0, "lz": -22.0, "rx": 60.0, "rz": 42.0, "y": 3.2},
-        "lake": {"lx": 8.0, "lz": 36.0, "rx": 56.0, "rz": 42.0, "waterY": -1.4, "depth": 5.8},
-        "spill": {"lx": 0.0, "lz": 110.0, "dir": [0.0, 1.0], "width": 22.0, "v0": 4.2, "major": True},
+        "plaza": {"lx": -52.0, "lz": -34.0, "rx": 95.0, "rz": 68.0, "y": 4.2},
+        "lake": {"lx": 16.0, "lz": 66.0, "rx": 70.0, "rz": 52.0, "waterY": -1.4, "depth": 6.8},
+        # Ground plunge pool is at (-640, 320), ground height ~24.4m -> drop ~359m, t~8.56s, v0=4.2 -> travel ~36m
+        "spill": {"lx": 0.0, "lz": 175.0, "dir": [0.0, 1.0], "width": 26.0, "v0": 4.2, "major": True},
         "pavilions": [
-            {"lx": -54.0, "lz": 50.0, "yaw": 0.55, "scale": 1.65},
-            {"lx": 74.0, "lz": 12.0, "yaw": -1.2, "scale": 1.45},
+            {"lx": -68.0, "lz": 92.0, "yaw": 0.55, "scale": 1.8},
+            {"lx": 118.0, "lz": 18.0, "yaw": -1.25, "scale": 1.55},
         ],
         "pads": [
-            {"id": "sky_qingyun_plaza", "name": "青云仙宫台基", "lx": -28.0, "lz": -14.0, "radius": 8.0, "yaw": 0.0, "approach": 0.0},
-            {"id": "sky_qingyun_falls", "name": "青云观瀑台", "lx": -54.0, "lz": 64.0, "radius": 5.0, "yaw": 0.35, "approach": 0.2},
+            {"id": "sky_qingyun_plaza", "name": "青云仙宫台基", "lx": -44.0, "lz": -22.0, "radius": 10.0, "yaw": 0.0, "approach": 0.0},
+            {"id": "sky_qingyun_falls", "name": "青云观瀑台", "lx": -68.0, "lz": 108.0, "radius": 5.5, "yaw": 0.35, "approach": 0.2},
         ],
-        "tree_count": 32,
-        "vine_count": 28,
-        "grass_count": 440,
+        "tree_count": 72,
+        "vine_count": 48,
+        "grass_count": 1800,
     },
+    # ------------------------------------------------------------------ 2. Broad Tray Mountains
     {
         "id": "feixia",
         "name": "飞霞仙山",
-        "kind": "tray",
-        "pos": [2120.0, 295.0, 535.0],
-        "rx": 128.0,
-        "rz": 106.0,
-        "depth": 92.0,
+        "kind": "broad_tray",
+        "pos": [2120.0, 310.0, 510.0],
+        "rx": 162.0,
+        "rz": 130.0,
+        "depth": 110.0,
         "seed": 203,
-        "plaza": {"lx": 20.0, "lz": -22.0, "rx": 44.0, "rz": 34.0, "y": 2.8},
-        "lake": {"lx": -8.0, "lz": 34.0, "rx": 38.0, "rz": 30.0, "waterY": -1.2, "depth": 5.0},
-        "spill": {"lx": 0.0, "lz": 96.0, "dir": [0.0, 1.0], "width": 16.0, "v0": 4.0, "major": True},
+        "plaza": {"lx": 26.0, "lz": -28.0, "rx": 54.0, "rz": 40.0, "y": 3.2},
+        "lake": {"lx": -10.0, "lz": 42.0, "rx": 46.0, "rz": 34.0, "waterY": -1.2, "depth": 5.4},
+        # Ground plunge pool is at (2120, 660), ground ~32.3m -> drop ~276m, t~7.51s, v0=4.0 -> travel ~30m
+        "spill": {"lx": 0.0, "lz": 120.0, "dir": [0.0, 1.0], "width": 18.0, "v0": 4.0, "major": True},
         "pavilions": [
-            {"lx": -46.0, "lz": 26.0, "yaw": 0.9, "scale": 1.55},
+            {"lx": -58.0, "lz": 36.0, "yaw": 0.9, "scale": 1.6},
         ],
         "pads": [
-            {"id": "sky_feixia_plaza", "name": "飞霞仙宫台基", "lx": 18.0, "lz": -16.0, "radius": 7.0, "yaw": 0.0, "approach": 0.0},
+            {"id": "sky_feixia_plaza", "name": "飞霞仙宫台基", "lx": 24.0, "lz": -22.0, "radius": 8.0, "yaw": 0.0, "approach": 0.0},
+        ],
+        "tree_count": 42,
+        "vine_count": 32,
+        "grass_count": 1000,
+    },
+    {
+        "id": "tingsong_sky",
+        "name": "听松浮屿",
+        "kind": "broad_tray",
+        "pos": [-2420.0, 275.0, 1360.0],
+        "rx": 96.0,
+        "rz": 78.0,
+        "depth": 74.0,
+        "seed": 241,
+        "plaza": {"lx": -14.0, "lz": -10.0, "rx": 28.0, "rz": 22.0, "y": 2.0},
+        "lake": {"lx": 16.0, "lz": 22.0, "rx": 24.0, "rz": 18.0, "waterY": -0.6, "depth": 3.4},
+        "spill": {"lx": 12.0, "lz": 68.0, "dir": [0.16, 0.98], "width": 9.0, "v0": 3.5, "major": False},
+        "pavilions": [
+            {"lx": -18.0, "lz": -12.0, "yaw": 0.65, "scale": 1.45},
+        ],
+        "pads": [
+            {"id": "sky_tingsong", "name": "听松云台", "lx": -10.0, "lz": -2.0, "radius": 5.5, "yaw": 0.2, "approach": 0.0},
         ],
         "tree_count": 24,
-        "vine_count": 22,
-        "grass_count": 320,
+        "vine_count": 24,
+        "grass_count": 620,
     },
+    # ------------------------------------------------------------------ 3. Karst Pillars (Avatar Spires)
     {
         "id": "wenjian",
         "name": "问剑孤峰",
-        "kind": "spire",
-        "pos": [480.0, 565.0, -920.0],
-        "rx": 52.0,
-        "rz": 46.0,
-        "depth": 110.0,
+        "kind": "karst_pillar",
+        "pos": [620.0, 585.0, -1120.0],
+        "rx": 44.0,
+        "rz": 38.0,
+        "depth": 165.0,
         "seed": 307,
-        "plaza": {"lx": 0.0, "lz": 0.0, "rx": 19.0, "rz": 19.0, "y": 1.6},
-        "lake": {"lx": 10.0, "lz": 14.0, "rx": 14.0, "rz": 11.0, "waterY": 0.2, "depth": 2.4},
-        "spill": {"lx": -14.0, "lz": 36.0, "dir": [-0.35, 0.94], "width": 5.5, "v0": 3.4, "major": False},
+        "plaza": {"lx": 0.0, "lz": 0.0, "rx": 18.0, "rz": 16.0, "y": 1.8},
+        "lake": {"lx": 8.0, "lz": 12.0, "rx": 11.0, "rz": 9.0, "waterY": 0.2, "depth": 2.2},
+        "spill": {"lx": -8.0, "lz": 32.0, "dir": [-0.28, 0.96], "width": 5.2, "v0": 3.4, "major": False},
         "pavilions": [
-            {"lx": -2.0, "lz": -6.0, "yaw": 0.2, "scale": 1.45},
+            {"lx": -2.0, "lz": -5.0, "yaw": 0.2, "scale": 1.45},
         ],
         "pads": [
-            {"id": "sky_wenjian", "name": "问剑孤亭", "lx": 0.0, "lz": 8.0, "radius": 4.8, "yaw": 0.0, "approach": 0.0},
+            {"id": "sky_wenjian", "name": "问剑孤亭", "lx": 2.0, "lz": 6.0, "radius": 4.8, "yaw": 0.0, "approach": 0.0},
         ],
-        "tree_count": 12,
-        "vine_count": 18,
-        "grass_count": 140,
+        "tree_count": 10,
+        "vine_count": 22,
+        "grass_count": 260,
     },
     {
-        "id": "penglai",
-        "name": "蓬莱浮峰",
-        "kind": "spire",
-        "pos": [1300.0, 245.0, 310.0],
-        "rx": 62.0,
-        "rz": 52.0,
-        "depth": 96.0,
-        "seed": 411,
-        "plaza": {"lx": 0.0, "lz": -8.0, "rx": 22.0, "rz": 18.0, "y": 1.8},
-        "lake": {"lx": 12.0, "lz": 16.0, "rx": 16.0, "rz": 13.0, "waterY": 0.0, "depth": 2.6},
-        "spill": {"lx": 14.0, "lz": 42.0, "dir": [0.28, 0.96], "width": 6.5, "v0": 3.6, "major": False},
+        "id": "donghai_spire",
+        "name": "东海石柱",
+        "kind": "karst_pillar",
+        "pos": [3280.0, 360.0, 1180.0],
+        "rx": 38.0,
+        "rz": 32.0,
+        "depth": 152.0,
+        "seed": 331,
+        "plaza": {"lx": 0.0, "lz": 0.0, "rx": 14.0, "rz": 13.0, "y": 1.5},
+        "lake": None,
+        "spill": {"lx": 4.0, "lz": 26.0, "dir": [0.18, 0.98], "width": 4.6, "v0": 3.2, "major": False},
         "pavilions": [
-            {"lx": -6.0, "lz": -10.0, "yaw": -0.35, "scale": 1.5},
+            {"lx": 0.0, "lz": -2.0, "yaw": -0.7, "scale": 1.35},
+        ],
+        "pads": [],
+        "tree_count": 8,
+        "vine_count": 20,
+        "grass_count": 240,
+    },
+    {
+        "id": "xihai_spire",
+        "name": "西海灵柱",
+        "kind": "karst_pillar",
+        "pos": [-3080.0, 310.0, 420.0],
+        "rx": 42.0,
+        "rz": 34.0,
+        "depth": 142.0,
+        "seed": 359,
+        "plaza": {"lx": 0.0, "lz": 0.0, "rx": 15.0, "rz": 13.0, "y": 1.5},
+        "lake": None,
+        "spill": {"lx": -4.0, "lz": 28.0, "dir": [-0.20, 0.98], "width": 4.8, "v0": 3.2, "major": False},
+        "pavilions": [],
+        "pads": [],
+        "tree_count": 9,
+        "vine_count": 20,
+        "grass_count": 250,
+    },
+    {
+        "id": "beihai_east",
+        "name": "北海东峰",
+        "kind": "karst_pillar",
+        "pos": [1960.0, 285.0, -1720.0],
+        "rx": 58.0,
+        "rz": 46.0,
+        "depth": 126.0,
+        "seed": 389,
+        "plaza": {"lx": -4.0, "lz": -4.0, "rx": 19.0, "rz": 16.0, "y": 1.6},
+        "lake": {"lx": 12.0, "lz": 14.0, "rx": 15.0, "rz": 12.0, "waterY": -0.2, "depth": 2.6},
+        "spill": {"lx": 10.0, "lz": 38.0, "dir": [0.24, 0.97], "width": 5.8, "v0": 3.4, "major": False},
+        "pavilions": [
+            {"lx": -6.0, "lz": -6.0, "yaw": 1.1, "scale": 1.4},
+        ],
+        "pads": [
+            {"id": "sky_beihai_east", "name": "北海观澜亭", "lx": -2.0, "lz": 2.0, "radius": 4.8, "yaw": 0.0, "approach": 0.0},
+        ],
+        "tree_count": 14,
+        "vine_count": 24,
+        "grass_count": 380,
+    },
+    {
+        "id": "qingyun_sat",
+        "name": "青云侧峰",
+        "kind": "karst_pillar",
+        "pos": [-1120.0, 445.0, -180.0],
+        "rx": 36.0,
+        "rz": 30.0,
+        "depth": 108.0,
+        "seed": 409,
+        "plaza": {"lx": 0.0, "lz": 0.0, "rx": 12.0, "rz": 11.0, "y": 1.2},
+        "lake": None,
+        "spill": None,
+        "pavilions": [
+            {"lx": 0.0, "lz": 0.0, "yaw": 0.85, "scale": 1.28},
+        ],
+        "pads": [],
+        "tree_count": 8,
+        "vine_count": 16,
+        "grass_count": 220,
+    },
+    # ------------------------------------------------------------------ 4. Stepped Crags (Terraced Mesas)
+    {
+        "id": "beihai_crag",
+        "name": "北海岩台",
+        "kind": "stepped_crag",
+        "pos": [-1180.0, 340.0, -1780.0],
+        "rx": 92.0,
+        "rz": 62.0,
+        "depth": 78.0,
+        "seed": 467,
+        "plaza": {"lx": -14.0, "lz": -6.0, "rx": 26.0, "rz": 20.0, "y": 2.2},
+        "lake": {"lx": 20.0, "lz": 12.0, "rx": 22.0, "rz": 16.0, "waterY": -0.5, "depth": 3.0},
+        "spill": {"lx": 24.0, "lz": 52.0, "dir": [0.35, 0.94], "width": 7.5, "v0": 3.5, "major": False},
+        "pavilions": [
+            {"lx": -18.0, "lz": -6.0, "yaw": 0.4, "scale": 1.45},
+        ],
+        "pads": [
+            {"id": "sky_beihai_crag", "name": "北海云台", "lx": -10.0, "lz": 2.0, "radius": 5.5, "yaw": 0.0, "approach": 0.0},
+        ],
+        "tree_count": 20,
+        "vine_count": 24,
+        "grass_count": 560,
+    },
+    {
+        "id": "wanghai",
+        "name": "望海悬崖",
+        "kind": "stepped_crag",
+        "pos": [-1460.0, 235.0, 920.0],
+        "rx": 68.0,
+        "rz": 54.0,
+        "depth": 82.0,
+        "seed": 521,
+        "plaza": {"lx": 0.0, "lz": -8.0, "rx": 21.0, "rz": 17.0, "y": 1.8},
+        "lake": {"lx": -10.0, "lz": 14.0, "rx": 15.0, "rz": 12.0, "waterY": -0.1, "depth": 2.6},
+        "spill": {"lx": -12.0, "lz": 46.0, "dir": [-0.22, 0.97], "width": 6.0, "v0": 3.4, "major": False},
+        "pavilions": [
+            {"lx": 4.0, "lz": -10.0, "yaw": 0.45, "scale": 1.42},
+        ],
+        "pads": [
+            {"id": "sky_wanghai", "name": "望海亭", "lx": -4.0, "lz": -1.0, "radius": 4.8, "yaw": 0.0, "approach": 0.0},
+        ],
+        "tree_count": 15,
+        "vine_count": 22,
+        "grass_count": 460,
+    },
+    {
+        "id": "nanhai_gate",
+        "name": "南海云门",
+        "kind": "stepped_crag",
+        "pos": [480.0, 195.0, 1980.0],
+        "rx": 78.0,
+        "rz": 52.0,
+        "depth": 62.0,
+        "seed": 563,
+        "plaza": {"lx": -8.0, "lz": -4.0, "rx": 22.0, "rz": 17.0, "y": 1.8},
+        "lake": None,
+        "spill": {"lx": 6.0, "lz": 42.0, "dir": [0.12, 0.99], "width": 6.2, "v0": 3.2, "major": False},
+        "pavilions": [
+            {"lx": -10.0, "lz": -6.0, "yaw": -0.25, "scale": 1.45},
+        ],
+        "pads": [
+            {"id": "sky_nanhai_gate", "name": "南海望岳台", "lx": -4.0, "lz": 2.0, "radius": 5.2, "yaw": 0.0, "approach": 0.0},
+        ],
+        "tree_count": 16,
+        "vine_count": 20,
+        "grass_count": 480,
+    },
+    # ------------------------------------------------------------------ 5. Split Clusters (Twin/Satellite Peaks)
+    {
+        "id": "penglai",
+        "name": "蓬莱双峰",
+        "kind": "split_cluster",
+        "pos": [1320.0, 255.0, 220.0],
+        "rx": 74.0,
+        "rz": 58.0,
+        "depth": 98.0,
+        "seed": 611,
+        "plaza": {"lx": -6.0, "lz": -8.0, "rx": 23.0, "rz": 18.0, "y": 1.8},
+        "lake": {"lx": 14.0, "lz": 18.0, "rx": 18.0, "rz": 14.0, "waterY": 0.0, "depth": 2.8},
+        "spill": {"lx": 16.0, "lz": 48.0, "dir": [0.28, 0.96], "width": 6.8, "v0": 3.6, "major": False},
+        "pavilions": [
+            {"lx": -8.0, "lz": -10.0, "yaw": -0.35, "scale": 1.5},
         ],
         "pads": [
             {"id": "sky_penglai", "name": "蓬莱云亭", "lx": 2.0, "lz": -1.0, "radius": 4.8, "yaw": 0.0, "approach": 0.0},
         ],
-        "tree_count": 15,
-        "vine_count": 20,
-        "grass_count": 160,
+        "tree_count": 18,
+        "vine_count": 26,
+        "grass_count": 500,
     },
     {
-        "id": "wanghai",
-        "name": "望海灵峰",
-        "kind": "spire",
-        "pos": [-1340.0, 225.0, 860.0],
-        "rx": 54.0,
-        "rz": 46.0,
-        "depth": 88.0,
-        "seed": 521,
-        "plaza": {"lx": 0.0, "lz": -6.0, "rx": 18.0, "rz": 16.0, "y": 1.4},
-        "lake": {"lx": -8.0, "lz": 14.0, "rx": 13.0, "rz": 11.0, "waterY": 0.0, "depth": 2.3},
-        "spill": {"lx": -10.0, "lz": 36.0, "dir": [-0.22, 0.97], "width": 5.2, "v0": 3.3, "major": False},
+        "id": "xueshan_east",
+        "name": "雪山东屿",
+        "kind": "split_cluster",
+        "pos": [1420.0, 465.0, -720.0],
+        "rx": 66.0,
+        "rz": 50.0,
+        "depth": 118.0,
+        "seed": 653,
+        "plaza": {"lx": -4.0, "lz": -6.0, "rx": 20.0, "rz": 16.0, "y": 2.0},
+        "lake": {"lx": 12.0, "lz": 14.0, "rx": 15.0, "rz": 11.0, "waterY": 0.0, "depth": 2.5},
+        "spill": {"lx": 10.0, "lz": 42.0, "dir": [0.20, 0.98], "width": 5.8, "v0": 3.5, "major": False},
         "pavilions": [
-            {"lx": 4.0, "lz": -8.0, "yaw": 0.45, "scale": 1.4},
+            {"lx": -6.0, "lz": -6.0, "yaw": 0.55, "scale": 1.42},
         ],
-        "pads": [
-            {"id": "sky_wanghai", "name": "望海亭", "lx": -4.0, "lz": 0.0, "radius": 4.5, "yaw": 0.0, "approach": 0.0},
-        ],
-        "tree_count": 12,
-        "vine_count": 16,
-        "grass_count": 130,
+        "pads": [],
+        "tree_count": 16,
+        "vine_count": 22,
+        "grass_count": 420,
     },
     {
-        "id": "cuifeng_a",
-        "name": "青云伴峰·东",
-        "kind": "spire",
-        "pos": [-380.0, 322.0, 290.0],
-        "rx": 38.0,
-        "rz": 32.0,
-        "depth": 78.0,
-        "seed": 613,
-        "plaza": None,
+        "id": "nanhai_west",
+        "name": "南海西屿",
+        "kind": "split_cluster",
+        "pos": [-820.0, 185.0, 2260.0],
+        "rx": 50.0,
+        "rz": 40.0,
+        "depth": 64.0,
+        "seed": 709,
+        "plaza": {"lx": 0.0, "lz": 0.0, "rx": 15.0, "rz": 13.0, "y": 1.4},
         "lake": None,
-        "spill": {"lx": 0.0, "lz": 24.0, "dir": [0.15, 0.98], "width": 4.2, "v0": 2.8, "major": False},
+        "spill": {"lx": -4.0, "lz": 32.0, "dir": [-0.14, 0.99], "width": 4.8, "v0": 3.1, "major": False},
         "pavilions": [],
         "pads": [],
-        "tree_count": 8,
-        "vine_count": 14,
-        "grass_count": 90,
-    },
-    {
-        "id": "cuifeng_b",
-        "name": "青云伴峰·西",
-        "kind": "spire",
-        "pos": [-910.0, 412.0, 60.0],
-        "rx": 42.0,
-        "rz": 36.0,
-        "depth": 88.0,
-        "seed": 719,
-        "plaza": {"lx": 0.0, "lz": 0.0, "rx": 13.0, "rz": 13.0, "y": 1.0},
-        "lake": None,
-        "spill": None,
-        "pavilions": [
-            {"lx": 0.0, "lz": 0.0, "yaw": 0.75, "scale": 1.3},
-        ],
-        "pads": [],
-        "tree_count": 9,
-        "vine_count": 16,
-        "grass_count": 100,
+        "tree_count": 12,
+        "vine_count": 18,
+        "grass_count": 320,
     },
 ]
 
 
 def outline_r(ang, spec):
-    """Organic scalloped perimeter wobble."""
+    """Organic scalloped perimeter wobble tailored per archetype."""
     sd = spec["seed"]
-    n1 = fbm(math.cos(ang) * 1.6 + 5.0, math.sin(ang) * 1.6 + 5.0, 3, sd)
-    n2 = math.sin(ang * 3.0 + sd * 0.7) * 0.08 + math.cos(ang * 5.0 - sd * 0.3) * 0.05
-    return 0.84 + 0.28 * n1 + n2
+    kind = spec["kind"]
+    n1 = fbm(math.cos(ang) * 1.7 + 5.0, math.sin(ang) * 1.7 + 5.0, 3, sd)
+    if kind == "grand_sect":
+        # multi-lobe silhouette with wide palace wing and lake promontory
+        lobe = math.sin(ang * 3.0 + 0.4) * 0.13 + math.cos(ang * 2.0 - 0.8) * 0.10 + math.cos(ang * 5.0 + sd * 0.2) * 0.06
+        return 0.82 + 0.30 * n1 + lobe
+    elif kind == "stepped_crag":
+        # elongated rocky promontory / wedge
+        lobe = math.cos(ang * 2.0 + sd * 0.3) * 0.14 + math.sin(ang * 4.0 - 0.5) * 0.07
+        return 0.80 + 0.28 * n1 + lobe
+    elif kind == "karst_pillar":
+        # craggy faceted spire outline
+        lobe = math.sin(ang * 4.0 + sd * 0.5) * 0.10 + math.cos(ang * 3.0 - sd * 0.4) * 0.08
+        return 0.82 + 0.26 * n1 + lobe
+    elif kind == "split_cluster":
+        lobe = math.sin(ang * 3.0 + sd * 0.6) * 0.11 + math.cos(ang * 5.0 - 0.3) * 0.06
+        return 0.83 + 0.27 * n1 + lobe
+    else:  # broad_tray
+        lobe = math.sin(ang * 3.0 + sd * 0.7) * 0.08 + math.cos(ang * 5.0 - sd * 0.3) * 0.05
+        return 0.84 + 0.28 * n1 + lobe
 
 
 def eval_top(lx, lz, spec):
     sd = spec["seed"]
+    kind = spec["kind"]
     rx, rz = spec["rx"], spec["rz"]
     r_ell = math.hypot(lx / rx, lz / rz)
-    h = 3.2 * (fbm(lx / 46.0, lz / 46.0, 3, sd + 11) - 0.5)
+    h = (3.8 if kind == "grand_sect" else 3.0) * (fbm(lx / 48.0, lz / 48.0, 3, sd + 11) - 0.5)
     h += 1.6 * (fbm(lx / 18.0, lz / 18.0, 2, sd + 17) - 0.5)
-    if spec["kind"] == "tray":
-        h += 6.5 * smoothstep(0.15, 0.85, 1.0 - r_ell) * 0.42 + 2.5 * smoothstep(0.68, 0.94, r_ell) * (1.0 - smoothstep(0.94, 1.05, r_ell))
+    if kind in ("grand_sect", "broad_tray"):
+        h += 7.2 * smoothstep(0.15, 0.85, 1.0 - r_ell) * 0.42 + 2.6 * smoothstep(0.68, 0.94, r_ell) * (1.0 - smoothstep(0.94, 1.05, r_ell))
+    elif kind == "stepped_crag":
+        # terraced plateau steps on top
+        raw = 9.0 * smoothstep(0.05, 0.92, 1.0 - r_ell)
+        step = math.floor(raw / 3.0) * 3.0 + smoothstep(0.2, 0.8, (raw % 3.0) / 3.0) * 3.0
+        h += step * 0.75
     else:
-        h += 6.0 * smoothstep(0.0, 0.88, 1.0 - r_ell)
+        h += 6.2 * smoothstep(0.0, 0.88, 1.0 - r_ell)
 
     plaza_w = 0.0
     wet_w = 0.0
@@ -274,9 +458,9 @@ def eval_top(lx, lz, spec):
         rel_x, rel_z = lx - sx, lz - sz
         along = rel_x * dx + rel_z * dz
         across = abs(rel_x * nx + rel_z * nz)
-        notch_len = 84.0 if sp["major"] else 44.0
+        notch_len = 132.0 if sp["major"] else 52.0
         half_w = sp["width"] * 0.65
-        if along > -notch_len and along < 16.0:
+        if along > -notch_len and along < 48.0:
             cw = (1.0 - smoothstep(half_w * 0.55, half_w * 1.45, across)) * smoothstep(-notch_len, -notch_len * 0.35, along)
             if cw > 0.0:
                 notch_y = (lk["waterY"] - 1.1) if lk else -0.8
@@ -285,101 +469,142 @@ def eval_top(lx, lz, spec):
                 plaza_w *= (1.0 - cw)
 
     edge_roll = smoothstep(0.86, 1.02, r_ell)
-    h -= edge_roll * (3.6 if spec["kind"] == "tray" else 2.6)
+    h -= edge_roll * (3.8 if kind in ("grand_sect", "broad_tray") else 2.6)
     grass_w = (1.0 - plaza_w) * (1.0 - wet_w) * (1.0 - smoothstep(0.88, 1.0, r_ell))
     return h, plaza_w, wet_w, grass_w
 
 
 def eval_bottom_y(u, ang, spec):
-    """Sculptural inverted mountain profile: smooth rounded karst taper with strata ledges & zero sawtooth spikes.
-    u = 1.0 at cliff rim, 0.0 at keel bottom.
-    """
+    """Distinct sculpted inverted-mountain underside profile per archetype."""
     sd = spec["seed"]
+    kind = spec["kind"]
     depth = spec["depth"]
-    # Smooth convex-to-concave mountain keel (broad shoulder tapering gracefully to a craggy tip)
     t = 1.0 - u  # 0 rim -> 1 tip
-    if spec["kind"] == "tray":
+    if kind == "grand_sect":
+        profile = (t ** 0.82) * 0.86 + 0.14 * smoothstep(0.0, 1.0, t)
+        strata = math.sin(t * math.pi * 8.0 + sd * 0.3) * 0.036 * (1.0 - t * 0.7)
+    elif kind == "broad_tray":
         profile = (t ** 0.78) * 0.85 + 0.15 * smoothstep(0.0, 1.0, t)
-    else:
-        profile = (t ** 0.68) * 0.90 + 0.10 * smoothstep(0.0, 1.0, t)
-    strata = math.sin(t * math.pi * 6.0 + sd * 0.3) * 0.032 * (1.0 - t)
-    n_var = (fbm(math.cos(ang) * 2.1 + t * 1.8, math.sin(ang) * 2.1 - t * 1.3, 3, sd + 41) - 0.5) * 0.18 * (1.0 - t * 0.7)
-    return -depth * clamp(profile + strata + n_var, 0.02, 1.10)
+        strata = math.sin(t * math.pi * 6.0 + sd * 0.3) * 0.032 * (1.0 - t)
+    elif kind == "karst_pillar":
+        # slender dramatic downward needle with gentle shelf ripples
+        profile = (t ** 0.92) * 0.94 + 0.06 * smoothstep(0.0, 1.0, t)
+        strata = math.sin(t * math.pi * 10.0 + sd * 0.5) * 0.025 * (1.0 - t * 0.5)
+    elif kind == "stepped_crag":
+        # bold flat sedimentary shelves stepping down to an off-center keel
+        base = t ** 0.74
+        step_wave = math.sin(t * math.pi * 7.0) * 0.048 * (1.0 - t * 0.65)
+        profile = base
+        strata = step_wave
+    else:  # split_cluster
+        profile = (t ** 0.70) * 0.90 + 0.10 * smoothstep(0.0, 1.0, t)
+        strata = math.sin(t * math.pi * 6.0 + sd * 0.4) * 0.03 * (1.0 - t)
+
+    n_var = (fbm(math.cos(ang) * 2.2 + t * 1.9, math.sin(ang) * 2.2 - t * 1.3, 3, sd + 41) - 0.5) * 0.19 * (1.0 - t * 0.7)
+    return -depth * clamp(profile + strata + n_var, 0.02, 1.12)
 
 
 def make_vertex_color_layer(bm):
     return bm.loops.layers.color.new("Col")
 
 
-def build_island_mesh(spec):
-    """Build a natural sculpted floating mountain: top plateau smoothly turning into terraced karst underside."""
-    bm = bmesh.new()
-    col_layer = make_vertex_color_layer(bm)
-    sd = spec["seed"]
-    rx, rz = spec["rx"], spec["rz"]
+def _append_sculpted_body(bm, col_layer, spec, offset=(0.0, 0.0, 0.0), scale_xyz=(1.0, 1.0, 1.0),
+                          is_shard=False, local_seed_off=0, n_ang=32, n_top_rings=8, n_under_rings=10,
+                          force_kind=None, skip_features=False):
+    """Append one organic floating rock body into `bm` (used for main bodies, karst roots, twin peaks & shards)."""
+    ox, oy, oz = offset
+    sx, sy, sz = scale_xyz
+    sd = spec["seed"] + local_seed_off
+    kind = force_kind or spec["kind"]
+    rx = spec["rx"] * sx
+    rz = spec["rz"] * sz
+    depth = spec["depth"] * sy
 
-    n_ang = 56 if spec["kind"] == "tray" else 36
-    n_top_rings = 14 if spec["kind"] == "tray" else 9
-    n_under_rings = 14 if spec["kind"] == "tray" else 11
+    sub_spec = {
+        "seed": sd,
+        "kind": kind,
+        "rx": rx,
+        "rz": rz,
+        "depth": depth,
+        "plaza": None if skip_features else spec.get("plaza"),
+        "lake": None if skip_features else spec.get("lake"),
+        "spill": None if skip_features else spec.get("spill"),
+    }
 
-    edge_radii = [outline_r((i / n_ang) * math.tau, spec) for i in range(n_ang)]
+    edge_radii = [outline_r((i / n_ang) * math.tau, sub_spec) for i in range(n_ang)]
 
-    # Top deck
-    top_cy, pl_c, wt_c, gr_c = eval_top(0.0, 0.0, spec)
-    v_top_c = bm.verts.new(to_bl(0.0, top_cy, 0.0))
+    if skip_features:
+        top_cy = 1.8 * sy
+        pl_c, wt_c, gr_c = 0.0, 0.0, (0.2 if is_shard else 0.85)
+    else:
+        top_cy, pl_c, wt_c, gr_c = eval_top(0.0, 0.0, sub_spec)
+    v_top_c = bm.verts.new(to_bl(ox, oy + top_cy, oz))
     top_c_col = (0.98, pl_c, wt_c, gr_c)
 
-    top_rings = []
-    top_cols = []
+    top_rings, top_cols = [], []
     for ri in range(1, n_top_rings + 1):
         u = ri / n_top_rings
-        ring_v, ring_c = [], []
+        rv, rc = [], []
         for ai in range(n_ang):
             ang = (ai / n_ang) * math.tau
             rm = edge_radii[ai] * u
             lx = math.cos(ang) * rx * rm
             lz = math.sin(ang) * rz * rm
-            ly, pl_w, wt_w, gr_w = eval_top(lx, lz, spec)
+            if skip_features:
+                ly = (2.6 * (1.0 - u * u) + 1.4 * (fbm(lx / 20.0, lz / 20.0, 2, sd + 19) - 0.5)) * sy
+                if is_shard:
+                    ly -= u * u * 3.0 * sy
+                pl_w, wt_w, gr_w = 0.0, 0.0, (0.0 if is_shard else (1.0 - smoothstep(0.8, 1.0, u)))
+            else:
+                ly, pl_w, wt_w, gr_w = eval_top(lx, lz, sub_spec)
             ao = 0.96 - 0.08 * smoothstep(0.82, 1.0, u)
-            ring_v.append(bm.verts.new(to_bl(lx, ly, lz)))
-            ring_c.append((ao, pl_w, wt_w, gr_w))
-        top_rings.append(ring_v)
-        top_cols.append(ring_c)
+            rv.append(bm.verts.new(to_bl(ox + lx, oy + ly, oz + lz)))
+            rc.append((ao, pl_w, wt_w, gr_w))
+        top_rings.append(rv)
+        top_cols.append(rc)
 
-    # Sculpted curved karst underside (continuous smooth taper from rim radius 1.0 down to keel 0.0!)
-    under_rings = []
-    under_cols = []
+    under_rings, under_cols = [], []
+    drift_amp_x = 0.20 if kind in ("stepped_crag", "karst_pillar") else 0.11
+    drift_amp_z = 0.16 if kind in ("stepped_crag", "karst_pillar") else 0.09
     for bi in range(1, n_under_rings):
-        t = bi / n_under_rings          # 0 at rim -> 1 at bottom tip
+        t = bi / n_under_rings
         u = 1.0 - t
-        # Smooth organic taper: bold shoulder near top, tapering gracefully into an inverted crag
-        rad_scale = (1.0 - t ** 1.48) if spec["kind"] == "tray" else (1.0 - t ** 1.25)
-        ring_v, ring_c = [], []
+        if kind == "karst_pillar":
+            # tall vertical walls for the upper half, then a graceful needle taper
+            rad_scale = (1.0 - 0.28 * t) if t < 0.45 else max(0.06, 0.874 * (1.0 - ((t - 0.45) / 0.55) ** 1.15))
+        elif kind == "stepped_crag":
+            # distinct sedimentary overhangs stepping inward
+            rad_scale = (1.0 - t ** 1.32) * (1.0 + 0.075 * math.sin(t * math.pi * 6.0))
+        elif kind == "grand_sect":
+            rad_scale = 1.0 - t ** 1.56
+        elif kind == "broad_tray":
+            rad_scale = 1.0 - t ** 1.48
+        else:
+            rad_scale = 1.0 - t ** 1.25
+
+        rv, rc = [], []
         for ai in range(n_ang):
             ang = (ai / n_ang) * math.tau
             base_v = top_rings[-1][ai].co
-            lx0, ly0, lz0 = base_v.x, base_v.z, -base_v.y
-            # Rock ledge ridges & subtle karst fluting (smooth, never jagged)
-            ledge = 1.0 + 0.055 * math.sin(t * math.pi * 5.0 + sd * 0.4) * (1.0 - t * 0.5)
-            flute = 1.0 + 0.085 * (fbm(math.cos(ang) * 2.4 + t * 1.4, math.sin(ang) * 2.4, 3, sd + 59) - 0.5)
-            # Slight off-center asymmetry so the keel feels sculpted by nature, not a lathe
-            drift_x = math.sin(sd) * rx * 0.10 * t
-            drift_z = math.cos(sd) * rz * 0.08 * t
-            s_xz = rad_scale * ledge * flute
+            lx0, ly0, lz0 = base_v.x - ox, base_v.z - oy, -base_v.y - oz
+            ledge = 1.0 + (0.072 if kind == "stepped_crag" else 0.055) * math.sin(t * math.pi * 5.0 + sd * 0.4) * (1.0 - t * 0.5)
+            flute = 1.0 + (0.11 if kind == "karst_pillar" else 0.088) * (fbm(math.cos(ang) * 2.5 + t * 1.4, math.sin(ang) * 2.5, 3, sd + 59) - 0.5)
+            drift_x = math.sin(sd) * rx * drift_amp_x * t
+            drift_z = math.cos(sd) * rz * drift_amp_z * t
+            s_xz = max(0.03, rad_scale * ledge * flute)
             lx = lx0 * s_xz + drift_x
             lz = lz0 * s_xz + drift_z
-            ly = ly0 + eval_bottom_y(u, ang, spec)
-            # Keep generous healthy AO so backlit cliffs show rich stratified detail instead of black
+            ly = ly0 + eval_bottom_y(u, ang, sub_spec)
             ao = 0.88 - 0.28 * t
             wet_edge = top_cols[-1][ai][2] * max(0.0, 1.0 - t * 4.0)
-            ring_v.append(bm.verts.new(to_bl(lx, ly, lz)))
-            ring_c.append((ao, 0.0, wet_edge, 0.0))
-        under_rings.append(ring_v)
-        under_cols.append(ring_c)
+            rv.append(bm.verts.new(to_bl(ox + lx, oy + ly, oz + lz)))
+            rc.append((ao, 0.0, wet_edge, 0.0))
+        under_rings.append(rv)
+        under_cols.append(rc)
 
-    keel_x = math.sin(sd) * rx * 0.10
-    keel_z = math.cos(sd) * rz * 0.08
-    v_bot_c = bm.verts.new(to_bl(keel_x, -spec["depth"] * 1.04, keel_z))
+    keel_x = math.sin(sd) * rx * drift_amp_x
+    keel_z = math.cos(sd) * rz * drift_amp_z
+    v_bot_c = bm.verts.new(to_bl(ox + keel_x, oy - depth * 1.04, oz + keel_z))
     bot_c_col = (0.56, 0.0, 0.0, 0.0)
 
     def add_face(verts, cols):
@@ -415,8 +640,58 @@ def build_island_mesh(spec):
         ni = (ai + 1) % n_ang
         add_face([last_r[ai], last_r[ni], v_bot_c], [last_c[ai], last_c[ni], bot_c_col])
 
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
+def build_island_mesh(spec):
+    bm = bmesh.new()
+    col_layer = make_vertex_color_layer(bm)
+    kind = spec["kind"]
+
+    if kind == "grand_sect":
+        _append_sculpted_body(bm, col_layer, spec, n_ang=64, n_top_rings=16, n_under_rings=16)
+        # 2 asymmetric deep karst hanging roots fused under the colossal plateau
+        _append_sculpted_body(bm, col_layer, spec, offset=(-118.0, -34.0, -52.0), scale_xyz=(0.34, 1.18, 0.36),
+                              local_seed_off=107, n_ang=24, n_top_rings=4, n_under_rings=11,
+                              force_kind="karst_pillar", skip_features=True)
+        _append_sculpted_body(bm, col_layer, spec, offset=(128.0, -28.0, -48.0), scale_xyz=(0.28, 0.96, 0.32),
+                              local_seed_off=211, n_ang=22, n_top_rings=4, n_under_rings=10,
+                              force_kind="karst_pillar", skip_features=True)
+        # 3 small orbiting floating rock shards drifting around the grand peak
+        shards = [
+            ((245.0, -38.0, 92.0), (0.09, 0.24, 0.10), 311),
+            ((-260.0, -52.0, 48.0), (0.08, 0.22, 0.09), 349),
+            ((95.0, -108.0, -172.0), (0.07, 0.20, 0.08), 389),
+        ]
+        for off, sc, soff in shards:
+            _append_sculpted_body(bm, col_layer, spec, offset=off, scale_xyz=sc, is_shard=True,
+                                  local_seed_off=soff, n_ang=14, n_top_rings=3, n_under_rings=6,
+                                  force_kind="karst_pillar", skip_features=True)
+    elif kind == "broad_tray":
+        _append_sculpted_body(bm, col_layer, spec, n_ang=52, n_top_rings=13, n_under_rings=14)
+        # one subtle trailing rock shard
+        _append_sculpted_body(bm, col_layer, spec, offset=(spec["rx"] * 0.96, -spec["depth"] * 0.42, -spec["rz"] * 0.45),
+                              scale_xyz=(0.14, 0.32, 0.15), is_shard=True, local_seed_off=149,
+                              n_ang=14, n_top_rings=3, n_under_rings=6, force_kind="karst_pillar", skip_features=True)
+    elif kind == "karst_pillar":
+        _append_sculpted_body(bm, col_layer, spec, n_ang=32, n_top_rings=8, n_under_rings=14)
+        # hovering micro-shard beside the tall pillar
+        _append_sculpted_body(bm, col_layer, spec, offset=(-spec["rx"] * 1.15, -spec["depth"] * 0.32, spec["rz"] * 0.48),
+                              scale_xyz=(0.24, 0.26, 0.24), is_shard=True, local_seed_off=173,
+                              n_ang=12, n_top_rings=2, n_under_rings=5, force_kind="karst_pillar", skip_features=True)
+    elif kind == "stepped_crag":
+        _append_sculpted_body(bm, col_layer, spec, n_ang=42, n_top_rings=10, n_under_rings=14)
+    elif kind == "split_cluster":
+        # main floating island + prominent fused/hanging secondary pinnacle!
+        _append_sculpted_body(bm, col_layer, spec, n_ang=40, n_top_rings=10, n_under_rings=12)
+        side_x = spec["rx"] * (0.76 if spec["seed"] % 2 == 0 else -0.76)
+        side_z = -spec["rz"] * 0.38
+        _append_sculpted_body(bm, col_layer, spec, offset=(side_x, -16.0, side_z), scale_xyz=(0.56, 1.16, 0.56),
+                              local_seed_off=233, n_ang=26, n_top_rings=6, n_under_rings=12,
+                              force_kind="karst_pillar", skip_features=True)
+        _append_sculpted_body(bm, col_layer, spec, offset=(-side_x * 1.18, -spec["depth"] * 0.46, spec["rz"] * 0.52),
+                              scale_xyz=(0.20, 0.28, 0.20), is_shard=True, local_seed_off=277,
+                              n_ang=12, n_top_rings=2, n_under_rings=5, force_kind="karst_pillar", skip_features=True)
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     uv_layer = bm.loops.layers.uv.new("UVMap")
     for f in bm.faces:
         for loop in f.loops:
@@ -600,8 +875,10 @@ def sample_island_metadata(spec):
                 top_grid.append(round(cy + ly, 2))
                 bot_grid.append(round(cy + by, 2))
 
+    # Trees: [x, y, z, yaw, scale, kind] (kind 0..4 matching PaintedTrees; 4 = Peach Blossom)
     trees = []
-    for _ in range(spec["tree_count"] * 25):
+    min_gap = 12.0 if spec["kind"] in ("grand_sect", "broad_tray") else 9.0
+    for _ in range(spec["tree_count"] * 30):
         if len(trees) >= spec["tree_count"]:
             break
         ang = rng.uniform(0.0, math.tau)
@@ -609,26 +886,42 @@ def sample_island_metadata(spec):
         rm = outline_r(ang, spec) * u
         lx, lz = math.cos(ang) * rx * rm, math.sin(ang) * rz * rm
         ly, pl_w, wt_w, gr_w = eval_top(lx, lz, spec)
-        if pl_w > 0.15 or wt_w > 0.15 or gr_w < 0.35:
+        if pl_w > 0.14 or wt_w > 0.15 or gr_w < 0.30:
             continue
-        if any(math.hypot(lx - p["lx"], lz - p["lz"]) < 11.0 for p in spec["pavilions"]):
+        if any(math.hypot(lx - p["lx"], lz - p["lz"]) < 13.0 for p in spec["pavilions"]):
             continue
-        if any(math.hypot(lx - p["lx"], lz - p["lz"]) < p["radius"] + 6.0 for p in spec["pads"]):
+        if any(math.hypot(lx - p["lx"], lz - p["lz"]) < p["radius"] + 7.5 for p in spec["pads"]):
             continue
-        if any(math.hypot((cx + lx) - t[0], (cz + lz) - t[2]) < 7.5 for t in trees):
+        if any(math.hypot((cx + lx) - t[0], (cz + lz) - t[2]) < min_gap for t in trees):
             continue
-        trees.append([round(cx + lx, 2), round(cy + ly - 0.3, 2), round(cz + lz, 2), round(rng.uniform(0, math.tau), 3), round(rng.uniform(0.9, 1.6), 2)])
+        roll = rng.random()
+        if spec["kind"] in ("grand_sect", "broad_tray") and len(trees) < (3 if spec["kind"] == "grand_sect" else 2):
+            tk = 0  # ancient hero tree
+            sc = rng.uniform(1.05, 1.38)
+        elif roll < 0.24:
+            tk = 4  # Xianxia peach blossom tree
+            sc = rng.uniform(1.0, 1.55)
+        elif roll < 0.52:
+            tk = 1  # lush valley tree
+            sc = rng.uniform(1.05, 1.65)
+        elif roll < 0.78:
+            tk = 2  # tall pine-crown tree
+            sc = rng.uniform(1.05, 1.65)
+        else:
+            tk = 3  # broad shade tree
+            sc = rng.uniform(0.95, 1.50)
+        trees.append([round(cx + lx, 2), round(cy + ly - 0.35, 2), round(cz + lz, 2), round(rng.uniform(0, math.tau), 3), round(sc, 2), tk])
 
     grass_spots = []
-    for _ in range(spec["grass_count"] * 8):
+    for _ in range(spec["grass_count"] * 6):
         if len(grass_spots) >= spec["grass_count"]:
             break
         ang = rng.uniform(0.0, math.tau)
-        u = math.sqrt(rng.uniform(0.02, 0.90))
+        u = math.sqrt(rng.uniform(0.01, 0.92))
         rm = outline_r(ang, spec) * u
         lx, lz = math.cos(ang) * rx * rm, math.sin(ang) * rz * rm
         ly, pl_w, wt_w, gr_w = eval_top(lx, lz, spec)
-        if pl_w > 0.25 or wt_w > 0.25 or gr_w < 0.28:
+        if pl_w > 0.28 or wt_w > 0.22 or gr_w < 0.20:
             continue
         grass_spots.append([round(cx + lx, 2), round(cy + ly, 2), round(cz + lz, 2)])
 
@@ -640,8 +933,8 @@ def sample_island_metadata(spec):
         ly, _, wt_w, _ = eval_top(lx, lz, spec)
         if wt_w > 0.5:
             continue
-        length = rng.uniform(22.0, 58.0) if spec["kind"] == "tray" else rng.uniform(18.0, 48.0)
-        rad = rng.uniform(0.9, 2.0)
+        length = rng.uniform(26.0, 72.0) if spec["kind"] in ("grand_sect", "karst_pillar") else rng.uniform(20.0, 52.0)
+        rad = rng.uniform(0.95, 2.2)
         vines.append([round(cx + lx, 2), round(cy + ly - 2.0, 2), round(cz + lz, 2), round(length, 1), round(rad, 2)])
 
     lake_out = None
@@ -688,21 +981,33 @@ def sample_island_metadata(spec):
 
 
 def main():
+    # Clean up any stale island_*.glb from earlier layouts
+    keep = {f"island_{s['id']}.glb" for s in ISLAND_SPECS} | {"pavilion.glb", "manifest.json"}
+    for fn in os.listdir(OUT):
+        if fn.startswith("island_") and fn.endswith(".glb") and fn not in keep:
+            os.remove(os.path.join(OUT, fn))
+            print(f"REMOVED stale {fn}")
+
     bpy.ops.wm.read_factory_settings(use_empty=True)
     pav_obj = build_pavilion_mesh()
     export_single_glb(pav_obj, os.path.join(OUT, "pavilion.glb"))
     bpy.data.objects.remove(pav_obj, do_unlink=True)
 
     manifest = {"pavilion": "pavilion.glb", "islands": []}
+    total_trees = 0
+    total_grass = 0
     for spec in ISLAND_SPECS:
         obj = build_island_mesh(spec)
         export_single_glb(obj, os.path.join(OUT, f"island_{spec['id']}.glb"))
         bpy.data.objects.remove(obj, do_unlink=True)
-        manifest["islands"].append(sample_island_metadata(spec))
+        meta = sample_island_metadata(spec)
+        total_trees += len(meta["trees"])
+        total_grass += len(meta["grassSpots"])
+        manifest["islands"].append(meta)
 
     with open(os.path.join(OUT, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False)
-    print(f"WROTE manifest.json with {len(manifest['islands'])} sky islands.")
+    print(f"WROTE manifest.json: {len(manifest['islands'])} sky islands, {total_trees} trees, {total_grass} grass spots.")
 
 
 if __name__ == "__main__":

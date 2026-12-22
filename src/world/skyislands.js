@@ -24,15 +24,14 @@ export class SkyIslands {
   static async load(renderer, terrain, sky, base = './assets/skyislands') {
     const manifest = await fetch(`${base}/manifest.json`).then((r) => r.json());
     const loader = new GLTFLoader();
-    const [pavGltf, treeGltf, islandGltfs] = await Promise.all([
+    const [pavGltf, islandGltfs] = await Promise.all([
       loader.loadAsync(`${base}/${manifest.pavilion}`),
-      loader.loadAsync('./assets/models/tree.glb'),
       Promise.all(manifest.islands.map((isl) => loader.loadAsync(`${base}/${isl.file}`))),
     ]);
-    return new SkyIslands(terrain, sky, manifest, pavGltf, treeGltf, islandGltfs);
+    return new SkyIslands(terrain, sky, manifest, pavGltf, islandGltfs);
   }
 
-  constructor(terrain, sky, manifest, pavGltf, treeGltf, islandGltfs) {
+  constructor(terrain, sky, manifest, pavGltf, islandGltfs) {
     this.terrain = terrain;
     this.group = new THREE.Group();
     this.islands = [];
@@ -149,7 +148,7 @@ export class SkyIslands {
       for (const vn of meta.vines || []) allVines.push(vn);
 
       // Soft drifting cloud wisps hugging the tapered underside of each floating island
-      const wispCount = meta.kind === 'tray' ? 14 : 7;
+      const wispCount = meta.kind === 'grand_sect' ? 20 : meta.kind === 'broad_tray' ? 14 : 7;
       for (let i = 0; i < wispCount; i++) {
         const a = (i / wispCount) * Math.PI * 2 + idx * 0.9;
         const rad = Math.max(meta.rx, meta.rz) * (0.45 + 0.62 * Math.random());
@@ -158,7 +157,7 @@ export class SkyIslands {
           x: meta.pos[0] + Math.cos(a) * rad,
           y: meta.pos[1] + yOff,
           z: meta.pos[2] + Math.sin(a) * rad,
-          scale: (meta.kind === 'tray' ? 58 : 34) * (0.75 + 0.65 * Math.random()),
+          scale: (meta.kind === 'grand_sect' ? 78 : meta.kind === 'broad_tray' ? 58 : 34) * (0.75 + 0.65 * Math.random()),
           phase: Math.random() * Math.PI * 2,
         });
       }
@@ -187,10 +186,10 @@ export class SkyIslands {
       this.group.add(pm);
     }
 
-    // Lush trees on floating island plateaus (reuses assets/models/tree.glb)
-    this._buildTrees(treeGltf, allTrees);
+    // Expose floating-island tree placements so PaintedTrees renders all ground + sky trees together
+    this.treePlacements = allTrees;
 
-    // Swaying grass & wildflower tufts on island tops
+    // Dense swaying grass & peach/pear/lilac/gold wildflower tufts on island tops
     this._buildGrass(allGrass);
 
     // Avatar-style hanging leafy vines draping off cliffs
@@ -202,40 +201,12 @@ export class SkyIslands {
     this.acc = new Float32Array(Math.max(2, this.falls.length * 2));
   }
 
-  _buildTrees(treeGltf, list) {
-    if (!list.length) return;
-    let src = null;
-    treeGltf.scene.traverse((o) => { if (o.isMesh && !src) src = o; });
-    if (!src) return;
-    const g = src.geometry, sm = src.material;
-    if (sm.map) sm.map.anisotropy = 8;
-    const mat = new THREE.ShaderMaterial({
-      uniforms: {
-        ...shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex'),
-        tMap: { value: sm.map },
-      },
-      vertexShader: SKY_TREE_VERT,
-      fragmentShader: SKY_TREE_FRAG,
-    });
-    const mesh = new THREE.InstancedMesh(g, mat, list.length);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3();
-    list.forEach(([x, y, z, yaw, sc], i) => {
-      q.setFromAxisAngle(up, yaw);
-      m4.compose(p.set(x, y, z), q, s.setScalar(sc));
-      mesh.setMatrixAt(i, m4);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 272;
-    this.group.add(mesh);
-  }
-
   _buildGrass(spots) {
     if (!spots.length) return;
     // Crossed stylized grass/blossom tuft (two intersecting tapered quads)
     const pos = new Float32Array([
-      -0.75, 0, 0,  0.75, 0, 0,  0.0, 1.45, 0,
-       0, 0, -0.75, 0, 0, 0.75,  0.0, 1.45, 0,
+      -0.88, 0, 0,  0.88, 0, 0,  0.0, 1.75, 0,
+       0, 0, -0.88, 0, 0, 0.88,  0.0, 1.75, 0,
     ]);
     const uv = new Float32Array([
       0, 0, 1, 0, 0.5, 1,
@@ -249,15 +220,23 @@ export class SkyIslands {
       uniforms: { ...shared(...SKY_UNIFORMS, 'uTime') },
       vertexShader: /* glsl */`
         uniform float uTime;
+        uniform vec3 uCamPos;
         varying vec2 vUv;
         varying vec3 vWorld;
         varying float vHue;
+        varying float vFade;
         void main() {
           vUv = uv;
           vec4 w0 = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          float dist = distance(w0.xyz, uCamPos);
+          vFade = smoothstep(560.0, 320.0, dist);
+          if (vFade <= 0.01) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            return;
+          }
           vHue = fract(sin(dot(w0.xz, vec2(12.9898, 78.233))) * 43758.5453);
-          vec3 p = position;
-          float sway = sin(uTime * 1.9 + w0.x * 0.13 + w0.z * 0.11) * 0.28 * uv.y * uv.y;
+          vec3 p = position * vFade;
+          float sway = sin(uTime * 1.9 + w0.x * 0.13 + w0.z * 0.11) * 0.34 * uv.y * uv.y;
           p.x += sway;
           p.z += sway * 0.6;
           vec4 w = instanceMatrix * vec4(p, 1.0);
@@ -270,15 +249,22 @@ export class SkyIslands {
         varying vec2 vUv;
         varying vec3 vWorld;
         varying float vHue;
+        varying float vFade;
         ${NOISE}
         ${ATMOSPHERE}
         void main() {
-          vec3 baseG = mix(vec3(0.09, 0.24, 0.05), vec3(0.18, 0.34, 0.08), vHue);
-          vec3 tip = vHue > 0.78
-            ? mix(vec3(0.95, 0.62, 0.74), vec3(0.97, 0.95, 0.90), fract(vHue * 7.3))
-            : mix(vec3(0.20, 0.40, 0.09), vec3(0.32, 0.48, 0.11), vUv.y);
-          vec3 alb = mix(baseG, tip, smoothstep(0.15, 0.95, vUv.y));
-          vec3 lit = alb * (uSunColor * 0.32 + uAmbSky * 0.65 + uAmbGround * 0.35);
+          vec3 baseG = mix(vec3(0.08, 0.24, 0.05), vec3(0.18, 0.36, 0.08), vHue);
+          vec3 blossom;
+          float bSel = fract(vHue * 11.7);
+          if (bSel < 0.36) blossom = vec3(0.96, 0.56, 0.72);      // peach pink
+          else if (bSel < 0.62) blossom = vec3(0.98, 0.96, 0.90); // pear white
+          else if (bSel < 0.82) blossom = vec3(0.76, 0.58, 0.94); // lilac
+          else blossom = vec3(0.99, 0.82, 0.22);                  // golden wildflower
+          vec3 tip = vHue > 0.58
+            ? blossom
+            : mix(vec3(0.20, 0.42, 0.09), vec3(0.34, 0.52, 0.12), vUv.y);
+          vec3 alb = mix(baseG, tip, smoothstep(0.14, 0.92, vUv.y));
+          vec3 lit = alb * (uSunColor * 0.36 + uAmbSky * 0.70 + uAmbGround * 0.36);
           gl_FragColor = vec4(applyAtmosphere(lit, vWorld), 1.0);
         }
       `,
@@ -289,8 +275,8 @@ export class SkyIslands {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3();
     spots.forEach(([x, y, z], i) => {
       q.setFromAxisAngle(up, (i * 2.3999) % (Math.PI * 2));
-      const sc = 0.8 + (i % 5) * 0.22;
-      m4.compose(p.set(x, y - 0.12, z), q, s.set(sc, sc * 0.85, sc));
+      const sc = 0.85 + (i % 5) * 0.24;
+      m4.compose(p.set(x, y - 0.14, z), q, s.set(sc, sc * 0.92, sc));
       mesh.setMatrixAt(i, m4);
     });
     mesh.instanceMatrix.needsUpdate = true;
@@ -731,8 +717,9 @@ void main() {
   vec3 gDetail = mix(mg.c / uMean[3], mg2.c / uMean[3], 0.45);
   float nearK = 1.0 - smoothstep(80.0, 260.0, dist);
   vec3 meadowC = mix(tint * 1.30, tint * 0.82 * gDetail, nearK * 0.75 + 0.25);
-  float petalWash = smoothstep(0.50, 0.82, nzA.b * 0.65 + nzB.a * 0.35) * (1.0 - wetW) * 0.46;
-  meadowC = mix(meadowC, vec3(0.94, 0.78, 0.84), petalWash);
+  float petalWash = smoothstep(0.42, 0.78, nzA.b * 0.65 + nzB.a * 0.35) * (1.0 - wetW) * 0.58;
+  vec3 petalTint = mix(vec3(0.95, 0.74, 0.82), vec3(0.98, 0.92, 0.74), smoothstep(0.35, 0.75, nzA.r));
+  meadowC = mix(meadowC, petalTint, petalWash);
 
   // ---- flagstone reserved palace terrace
   Mat mf = sampS(L_FLAG, P.xz / 4.2, dPx.xz / 4.2, dPy.xz / 4.2);
@@ -801,46 +788,6 @@ void main() {
   // warm palace lantern glow (alpha channel)
   float glow = smoothstep(0.5, 1.0, vCol.a);
   col += vec3(1.8, 0.92, 0.36) * glow * (1.1 + 0.15 * sin(uTime * 2.8));
-  gl_FragColor = vec4(applyAtmosphere(col, vWorld), 1.0);
-}
-`;
-
-// =========================================================================================
-const SKY_TREE_VERT = /* glsl */`
-precision highp float;
-attribute vec4 _wind;
-uniform float uTime;
-varying vec2 vUv;
-varying vec3 vWorld;
-varying vec3 vN;
-void main() {
-  vUv = uv;
-  vec4 w0 = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-  vec3 p = position;
-  float ph = uTime * 1.6 + w0.x * 0.07 + w0.z * 0.05;
-  p.x += sin(ph) * 0.18 * (_wind.r * 0.6 + _wind.g);
-  p.z += cos(ph * 0.83) * 0.14 * (_wind.r * 0.6 + _wind.g);
-  vec4 w = instanceMatrix * vec4(p, 1.0);
-  vWorld = w.xyz;
-  vN = normalize(mat3(instanceMatrix) * normal);
-  gl_Position = projectionMatrix * viewMatrix * w;
-}
-`;
-
-const SKY_TREE_FRAG = /* glsl */`
-precision highp float;
-varying vec2 vUv;
-varying vec3 vWorld;
-varying vec3 vN;
-uniform sampler2D tMap;
-${NOISE}
-${ATMOSPHERE}
-void main() {
-  vec4 tex = texture2D(tMap, vUv);
-  if (tex.a < 0.42) discard;
-  vec3 N = normalize(vN);
-  float ndl = saturate(dot(N, uSunDir) * 0.55 + 0.45);
-  vec3 col = tex.rgb * (uSunColor * 0.36 * ndl + uAmbSky * 0.62 + uAmbGround * 0.28);
   gl_FragColor = vec4(applyAtmosphere(col, vWorld), 1.0);
 }
 `;
