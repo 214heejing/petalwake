@@ -27,7 +27,7 @@ function mulberry(seed) {
   };
 }
 
-/** A spray of leaves/blossoms, white on black: red = painted value, green = alpha mask. */
+/** A plump overlapping cluster of painted leaves/blossoms: red = value, green = alpha mask. */
 function leafTexture() {
   const size = 256;
   const canvas = document.createElement('canvas');
@@ -36,26 +36,28 @@ function leafTexture() {
   g.fillStyle = '#000';
   g.fillRect(0, 0, size, size);
   const random = mulberry(77);
-  const leaf = (x, y, angle, len) => {
-    const wid = len * (0.36 + random() * 0.16);
-    g.fillStyle = `rgb(${130 + Math.floor(random() * 125)},255,0)`;
+  const dab = (x, y, angle, len, widMul) => {
+    const wid = len * widMul;
+    g.fillStyle = `rgb(${165 + Math.floor(random() * 85)},255,0)`;
     g.save();
     g.translate(x, y);
     g.rotate(angle);
     g.beginPath();
-    g.moveTo(-len / 2, 0);
-    g.quadraticCurveTo(-len * 0.05, -wid, len / 2, 0);
-    g.quadraticCurveTo(-len * 0.05, wid, -len / 2, 0);
+    g.ellipse(0, 0, len * 0.5, wid * 0.5, 0, 0, TAU);
     g.fill();
     g.restore();
   };
-  for (let i = 0; i < 30; i++) {
-    const a = (i / 30) * TAU * 2 + random() * 0.6;
-    const d = 22 + random() * 78;
-    leaf(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, a + (random() - 0.5) * 1.5, 28 + random() * 22);
+  // Inner solid painterly mass (no sparse needle gaps)
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * TAU * 1.618 + random() * 0.5;
+    const d = Math.sqrt(random()) * 56;
+    dab(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, a + (random() - 0.5) * 1.2, 36 + random() * 20, 0.55 + random() * 0.17);
   }
-  for (let i = 0; i < 8; i++) {
-    leaf(128 + (random() - 0.5) * 60, 128 + (random() - 0.5) * 60, random() * TAU, 30 + random() * 18);
+  // Outer scalloped fluffy rim
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * TAU + (random() - 0.5) * 0.25;
+    const d = 46 + random() * 38;
+    dab(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, a + (random() - 0.5) * 0.9, 30 + random() * 20, 0.52 + random() * 0.20);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.generateMipmaps = true;
@@ -172,21 +174,37 @@ function growTree(seed, o) {
   const cp = [], cball = [], crand = [];
   const ico = new THREE.IcosahedronGeometry(1, 1).attributes.position;
   const centre = new V3(0, crownY, 0);
-  const x = new V3(), y = new V3(), n = new V3();
+  const x = new V3(), y = new V3(), n = new V3(), cDir = new V3(), bDir = new V3();
+  let maxR = 0, minY = 0, maxY = 0;
+  for (let i = 0; i < pos.length; i += 3) {
+    const r = Math.hypot(pos[i], pos[i + 2]);
+    if (r > maxR) maxR = r;
+    if (pos[i + 1] < minY) minY = pos[i + 1];
+    if (pos[i + 1] > maxY) maxY = pos[i + 1];
+  }
 
   for (const clump of clumps) {
     const phase = random();
     {
-      const e = Math.hypot((clump.c.x - centre.x) / o.crown, (clump.c.y - centre.y) / (o.rise * 0.5), (clump.c.z - centre.z) / o.crown);
-      const low = THREE.MathUtils.smoothstep((clump.c.y - centre.y) / (o.rise * 0.5), -0.9, 0.2);
-      const open = THREE.MathUtils.clamp((0.25 + 0.75 * THREE.MathUtils.smoothstep(e, 0.35, 0.95)) * (0.55 + 0.45 * low), 0, 1);
       const tone = random();
       const r = clump.r * 0.74;
       for (let i = 0; i < ico.count; i++) {
         const nx = ico.getX(i), ny = ico.getY(i), nz = ico.getZ(i);
         const k = r * (0.9 + 0.2 * Math.sin(nx * 5 + phase * 9) * Math.sin(nz * 4 + ny * 3));
-        cp.push(clump.c.x + nx * k, clump.c.y + ny * k * 0.82, clump.c.z + nz * k);
-        cball.push(nx, ny, nz);
+        const vx = clump.c.x + nx * k;
+        const vy = clump.c.y + ny * k * 0.82;
+        const vz = clump.c.z + nz * k;
+        const vr = Math.hypot(vx, vz);
+        if (vr > maxR) maxR = vr;
+        if (vy < minY) minY = vy;
+        if (vy > maxY) maxY = vy;
+        const e = Math.hypot((vx - centre.x) / o.crown, (vy - centre.y) / (o.rise * 0.5), (vz - centre.z) / o.crown);
+        const low = THREE.MathUtils.smoothstep((vy - centre.y) / (o.rise * 0.5), -0.95, 0.85);
+        const open = THREE.MathUtils.clamp((0.22 + 0.78 * THREE.MathUtils.smoothstep(e, 0.30, 0.95)) * (0.48 + 0.52 * low), 0, 1);
+        cDir.set((vx - centre.x) / o.crown, (vy - centre.y) / (o.rise * 0.55), (vz - centre.z) / o.crown).normalize();
+        bDir.set(nx, ny, nz).lerp(cDir, 0.65).normalize();
+        cp.push(vx, vy, vz);
+        cball.push(bDir.x, bDir.y, bDir.z);
         crand.push(tone, phase, open, clump.c.y);
       }
     }
@@ -201,16 +219,25 @@ function growTree(seed, o) {
       n.copy(dir).add(new V3(random() - 0.5, random() - 0.5, random() - 0.5).multiplyScalar(1.1)).normalize();
       x.set(random() - 0.5, random() - 0.5, random() - 0.5).cross(n).normalize();
       y.crossVectors(n, x);
-      const size = o.spray * (0.75 + 0.6 * random());
+      const size = o.spray * 1.12 * (0.75 + 0.6 * random());
       const first = lp.length / 3;
       const e = Math.hypot((at.x - centre.x) / o.crown, (at.y - centre.y) / (o.rise * 0.5), (at.z - centre.z) / o.crown);
-      const low = THREE.MathUtils.smoothstep((at.y - centre.y) / (o.rise * 0.5), -0.9, 0.2);
-      const open = THREE.MathUtils.clamp((0.25 + 0.75 * THREE.MathUtils.smoothstep(e, 0.35, 0.95)) * (0.55 + 0.45 * low), 0, 1);
+      const low = THREE.MathUtils.smoothstep((at.y - centre.y) / (o.rise * 0.5), -0.95, 0.85);
+      const open = THREE.MathUtils.clamp((0.22 + 0.78 * THREE.MathUtils.smoothstep(e, 0.30, 0.95)) * (0.48 + 0.52 * low), 0, 1);
+      cDir.set((at.x - centre.x) / o.crown, (at.y - centre.y) / (o.rise * 0.55), (at.z - centre.z) / o.crown).normalize();
+      bDir.copy(dir).lerp(cDir, 0.65).normalize();
       const tone = random();
       for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        lp.push(at.x + (x.x * sx + y.x * sy) * size * 0.5, at.y + (x.y * sx + y.y * sy) * size * 0.5, at.z + (x.z * sx + y.z * sy) * size * 0.5);
+        const vx = at.x + (x.x * sx + y.x * sy) * size * 0.5;
+        const vy = at.y + (x.y * sx + y.y * sy) * size * 0.5;
+        const vz = at.z + (x.z * sx + y.z * sy) * size * 0.5;
+        const vr = Math.hypot(vx, vz);
+        if (vr > maxR) maxR = vr;
+        if (vy < minY) minY = vy;
+        if (vy > maxY) maxY = vy;
+        lp.push(vx, vy, vz);
         luv.push(sx * 0.5 + 0.5, sy * 0.5 + 0.5);
-        lball.push(dir.x, dir.y, dir.z);
+        lball.push(bDir.x, bDir.y, bDir.z);
         lrand.push(tone, phase, open, at.y);
       }
       lidx.push(first, first + 1, first + 2, first, first + 2, first + 3);
@@ -228,14 +255,26 @@ function growTree(seed, o) {
   core.setAttribute('aBall', new THREE.Float32BufferAttribute(cball, 3));
   core.setAttribute('aRand', new THREE.Float32BufferAttribute(crand, 4));
 
-  return { wood, leaves, core, crown: o.crown, crownY, height: o.trunk + o.rise, girth: o.girth };
+  return {
+    wood, leaves, core, crown: o.crown, crownY, height: o.trunk + o.rise, girth: o.girth,
+    bbHalfW: maxR * 1.08, bbY0: Math.min(-0.5, minY), bbY1: maxY * 1.06,
+  };
 }
 
+const LOD_NEAR_OUT = 565;
+const LOD_FAR_IN = 455;
+const BB_QUAD_POS = new Float32Array([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0]);
+const BB_QUAD_UV = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
+const BB_QUAD_IDX = [0, 1, 2, 0, 2, 3];
+
 export class PaintedTrees {
-  constructor(terrain, river, skyTreePlacements = []) {
+  constructor(terrain, river, skyTreePlacements = [], renderer = null) {
     this.group = new THREE.Group();
     this.grid = new Map();
     this.counts = {};
+    this.lodGroups = [];
+    this.hasBillboards = !!renderer;
+    this._lastCam = new V3(1e9, 1e9, 1e9);
 
     const leafTex = leafTexture();
     const kinds = [
@@ -251,21 +290,22 @@ export class PaintedTrees {
       growTree(67, { trunk: 2.9, girth: 0.48, crown: 7.4, rise: 7.8, limbs: 5, clump: 2.3, fill: 10, cards: 36, spray: 1.45 }),
     ];
 
-    const baseUniforms = shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex', 'uWind');
+    const baseUniforms = shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex', 'uWind', 'uWakeTex', 'uWake');
+    const lodOn = { value: renderer ? 1 : 0 };
     this.woodMat = new THREE.ShaderMaterial({
-      uniforms: { ...baseUniforms },
+      uniforms: { ...baseUniforms, uLodOn: lodOn },
       vertexShader: WOOD_VERT,
       fragmentShader: WOOD_FRAG,
     });
     const makeLeafMat = (blossom) => new THREE.ShaderMaterial({
-      uniforms: { ...baseUniforms, tLeaf: { value: leafTex }, uBlossom: { value: blossom } },
+      uniforms: { ...baseUniforms, tLeaf: { value: leafTex }, uBlossom: { value: blossom }, uLodOn: lodOn },
       vertexShader: LEAF_VERT,
       fragmentShader: LEAF_FRAG,
       side: THREE.DoubleSide,
       alphaToCoverage: true,
     });
     const makeCoreMat = (blossom) => new THREE.ShaderMaterial({
-      uniforms: { ...baseUniforms, tLeaf: { value: leafTex }, uBlossom: { value: blossom } },
+      uniforms: { ...baseUniforms, tLeaf: { value: leafTex }, uBlossom: { value: blossom }, uLodOn: lodOn },
       vertexShader: CORE_VERT,
       fragmentShader: CORE_FRAG,
       side: THREE.DoubleSide,
@@ -302,6 +342,7 @@ export class PaintedTrees {
       const core = new THREE.InstancedMesh(kind.core, blossom ? this.coreBlossomMat : this.coreGreenMat, list.length);
       const leaves = new THREE.InstancedMesh(kind.leaves, blossom ? this.leafBlossomMat : this.leafGreenMat, list.length);
 
+      const entries = [];
       list.forEach(([x, y, z, yaw, scale], i) => {
         q.setFromAxisAngle(up, yaw);
         const sy = scale * (0.92 + 0.16 * (((i * 7) % 5) * 0.25));
@@ -309,6 +350,7 @@ export class PaintedTrees {
         wood.setMatrixAt(i, m4);
         core.setMatrixAt(i, m4);
         leaves.setMatrixAt(i, m4);
+        entries.push({ x, y, z, scale, sy, phase: ((i * 0.6180339) % 1), mat: Float32Array.from(m4.elements) });
         // Trunk collision disc
         this._addTrunk(x, z, kind.girth * scale * 1.15, y - 0.5, y + (kind.crownY - 1.2) * sy);
       });
@@ -320,7 +362,151 @@ export class PaintedTrees {
       core.renderOrder = 273;
       leaves.renderOrder = 274;
       this.group.add(wood, core, leaves);
+
+      let billboard = null, instA = null, instB = null;
+      if (renderer) {
+        const tex = this._bakeBillboard(renderer, kind, leafTex);
+        const bbGeo = new THREE.InstancedBufferGeometry();
+        bbGeo.setAttribute('position', new THREE.BufferAttribute(BB_QUAD_POS, 3));
+        bbGeo.setAttribute('uv', new THREE.BufferAttribute(BB_QUAD_UV, 2));
+        bbGeo.setIndex(BB_QUAD_IDX);
+        instA = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 4), 4);
+        instB = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 2), 2);
+        instA.setUsage(THREE.DynamicDrawUsage);
+        instB.setUsage(THREE.DynamicDrawUsage);
+        bbGeo.setAttribute('aInstA', instA);
+        bbGeo.setAttribute('aInstB', instB);
+        bbGeo.instanceCount = 0;
+        const bbMat = new THREE.ShaderMaterial({
+          uniforms: {
+            ...baseUniforms,
+            tImpostor: { value: tex },
+            uBlossom: { value: blossom ? 1 : 0 },
+            uBb: { value: new V3(kind.bbHalfW, kind.bbY0, kind.bbY1) },
+          },
+          vertexShader: BILLBOARD_VERT,
+          fragmentShader: BILLBOARD_FRAG,
+          side: THREE.DoubleSide,
+        });
+        billboard = new THREE.Mesh(bbGeo, bbMat);
+        billboard.frustumCulled = false;
+        billboard.renderOrder = 274;
+        billboard.visible = false;
+        this.group.add(billboard);
+      }
+      this.lodGroups.push({ entries, wood, core, leaves, billboard, instA, instB });
     });
+    this.stats = { near: this.total, far: 0 };
+  }
+
+  /** Runtime-bake spherical normal + openness + wood mask into a 256px RGBA billboard texture. */
+  _bakeBillboard(renderer, kind, leafTex) {
+    const rt = new THREE.WebGLRenderTarget(256, 256, {
+      format: THREE.RGBAFormat,
+      type: THREE.UnsignedByteType,
+      minFilter: THREE.LinearMipmapLinearFilter,
+      magFilter: THREE.LinearFilter,
+      generateMipmaps: true,
+      depthBuffer: true,
+    });
+    const scene = new THREE.Scene();
+    const woodMat = new THREE.ShaderMaterial({ vertexShader: BAKE_WOOD_VERT, fragmentShader: BAKE_WOOD_FRAG });
+    const coreMat = new THREE.ShaderMaterial({
+      uniforms: { tLeaf: { value: leafTex } },
+      vertexShader: BAKE_CORE_VERT,
+      fragmentShader: BAKE_CORE_FRAG,
+      side: THREE.DoubleSide,
+    });
+    const leafMat = new THREE.ShaderMaterial({
+      uniforms: { tLeaf: { value: leafTex } },
+      vertexShader: BAKE_LEAF_VERT,
+      fragmentShader: BAKE_LEAF_FRAG,
+      side: THREE.DoubleSide,
+    });
+    scene.add(
+      new THREE.Mesh(kind.wood, woodMat),
+      new THREE.Mesh(kind.core, coreMat),
+      new THREE.Mesh(kind.leaves, leafMat),
+    );
+    const cam = new THREE.OrthographicCamera(-kind.bbHalfW, kind.bbHalfW, kind.bbY1, kind.bbY0, 0.1, kind.bbHalfW * 4 + 20);
+    cam.position.set(0, 0, kind.bbHalfW * 2 + 5);
+    cam.lookAt(0, 0, 0);
+    cam.updateMatrixWorld();
+
+    const prevRT = renderer.getRenderTarget();
+    const prevCol = renderer.getClearColor(new THREE.Color());
+    const prevAlpha = renderer.getClearAlpha();
+    const prevAutoClear = renderer.autoClear;
+    renderer.autoClear = true;
+    renderer.setRenderTarget(rt);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear(true, true, false);
+    renderer.render(scene, cam);
+    renderer.setRenderTarget(prevRT);
+    renderer.setClearColor(prevCol, prevAlpha);
+    renderer.autoClear = prevAutoClear;
+
+    woodMat.dispose();
+    coreMat.dispose();
+    leafMat.dispose();
+    return rt.texture;
+  }
+
+  /** Hysteresis-throttled CPU near/far LOD partitioning between 3D trees and dynamic-lit billboards. */
+  update(camera) {
+    if (!this.hasBillboards) return;
+    if (camera.position.distanceToSquared(this._lastCam) < 12 * 12) return;
+    this._lastCam.copy(camera.position);
+    const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+    const nearOut2 = LOD_NEAR_OUT * LOD_NEAR_OUT;
+    const farIn2 = LOD_FAR_IN * LOD_FAR_IN;
+    let totalNear = 0, totalFar = 0;
+
+    for (const g of this.lodGroups) {
+      const { entries, wood, core, leaves, billboard, instA, instB } = g;
+      const wm = wood.instanceMatrix.array;
+      const cm = core.instanceMatrix.array;
+      const lm = leaves.instanceMatrix.array;
+      const arrA = instA.array;
+      const arrB = instB.array;
+      let nNear = 0, nFar = 0;
+
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        const dx = e.x - cx, dy = e.y - cy, dz = e.z - cz;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < nearOut2) {
+          const off = nNear * 16;
+          wm.set(e.mat, off);
+          cm.set(e.mat, off);
+          lm.set(e.mat, off);
+          nNear++;
+        }
+        if (d2 > farIn2) {
+          const o4 = nFar * 4, o2 = nFar * 2;
+          arrA[o4] = e.x; arrA[o4 + 1] = e.y; arrA[o4 + 2] = e.z; arrA[o4 + 3] = e.scale;
+          arrB[o2] = e.sy; arrB[o2 + 1] = e.phase;
+          nFar++;
+        }
+      }
+      wood.count = core.count = leaves.count = nNear;
+      wood.visible = core.visible = leaves.visible = nNear > 0;
+      if (nNear > 0) {
+        wood.instanceMatrix.needsUpdate = true;
+        core.instanceMatrix.needsUpdate = true;
+        leaves.instanceMatrix.needsUpdate = true;
+      }
+      billboard.geometry.instanceCount = nFar;
+      billboard.visible = nFar > 0;
+      if (nFar > 0) {
+        instA.needsUpdate = true;
+        instB.needsUpdate = true;
+      }
+      totalNear += nNear;
+      totalFar += nFar;
+    }
+    this.stats.near = totalNear;
+    this.stats.far = totalFar;
   }
 
   _scatterGround(terrain, river) {
@@ -454,14 +640,75 @@ export class PaintedTrees {
 }
 
 // =========================================================================================
-// Ported painterly tree shaders (GLSL1 compatible with Petalwake's ShaderMaterial pipeline)
+// Ported painterly tree shaders + hybrid spherical normals, wake push & dynamic-lit billboard LOD
+const DITHER_FN = /* glsl */`
+float treeIgn(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+`;
+
+const BAKE_WOOD_VERT = /* glsl */`
+precision highp float;
+void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+`;
+const BAKE_WOOD_FRAG = /* glsl */`
+precision highp float;
+void main(){ gl_FragColor = vec4(0.5, 0.5, 0.04, 1.0); }
+`;
+const BAKE_CORE_VERT = /* glsl */`
+precision highp float;
+attribute vec3 aBall;
+attribute vec4 aRand;
+varying vec3 vBall;
+varying vec3 vRand;
+void main(){
+  vBall = aBall; vRand = aRand.xyz;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+const BAKE_CORE_FRAG = /* glsl */`
+precision highp float;
+uniform sampler2D tLeaf;
+varying vec3 vBall;
+varying vec3 vRand;
+void main(){
+  vec3 N = normalize(vBall);
+  vec3 w = abs(N);
+  vec2 uv = w.y > max(w.x, w.z) ? N.xz : w.x > w.z ? N.zy : N.xy;
+  if (texture(tLeaf, uv * 2.3 + vRand.y * 7.0).g < 0.34) discard;
+  gl_FragColor = vec4(N.x * 0.5 + 0.5, N.y * 0.5 + 0.5, mix(0.22, 1.0, vRand.z), 1.0);
+}
+`;
+const BAKE_LEAF_VERT = /* glsl */`
+precision highp float;
+attribute vec3 aBall;
+attribute vec4 aRand;
+varying vec2 vUv;
+varying vec3 vBall;
+varying vec3 vRand;
+void main(){
+  vUv = uv; vBall = aBall; vRand = aRand.xyz;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+const BAKE_LEAF_FRAG = /* glsl */`
+precision highp float;
+uniform sampler2D tLeaf;
+varying vec2 vUv;
+varying vec3 vBall;
+varying vec3 vRand;
+void main(){
+  if (texture(tLeaf, vUv).g < 0.38) discard;
+  vec3 N = normalize(vBall);
+  gl_FragColor = vec4(N.x * 0.5 + 0.5, N.y * 0.5 + 0.5, mix(0.22, 1.0, vRand.z), 1.0);
+}
+`;
+
 const LEAF_VERT = /* glsl */`
 precision highp float;
 attribute vec3 aBall;
 attribute vec4 aRand;   // tone, clump phase, sky openness, height in tree
 uniform float uTime;
-uniform vec4 uWind;
-uniform sampler2D uNoiseTex;
+${NOISE_TEX}
+${WIND}
 varying vec2 vUv;
 varying vec3 vWorld;
 varying vec3 vBall;
@@ -470,14 +717,13 @@ void main() {
   mat4 m = modelMatrix * instanceMatrix;
   vec4 w = m * vec4(position, 1.0);
   vBall = normalize(mat3(m) * aBall);
-  vec2 d = uWind.xy;
-  vec2 a = vec2(dot(w.xz, d), dot(w.xz, vec2(-d.y, d.x)));
-  float gust = smoothstep(0.28, 0.80, textureLod(uNoiseTex, vec2(a.x - uTime * 12.0, a.y * 0.42) / 256.0 * 0.62, 0.0).r);
+  float gust = windGust(w.xz, uTime);
+  vec4 wk = wakeAt(w.xz);
   float U = max(uWind.z, 0.35);
   float high = smoothstep(1.0, 9.0, aRand.w);
   float sway = sin(uTime * (0.9 + 0.5 * aRand.y) + aRand.y * 37.0);
-  w.xz += uWind.xy * (U * (0.04 + 0.16 * gust) + sway * 0.08 * U) * high;
-  w.xyz += vBall * sin(uTime * (2.2 + 1.8 * aRand.x) + aRand.x * 61.0) * 0.04 * U * (0.4 + gust);
+  w.xz += (uWind.xy * (U * (0.14 + 0.42 * gust) + sway * 0.24 * U) + wk.xy * 1.05) * high;
+  w.xyz += vBall * sin(uTime * (2.4 + 1.9 * aRand.x) + aRand.x * 61.0) * (0.13 * U * (0.45 + gust) + 0.11 * wk.z);
   vWorld = w.xyz;
   vUv = uv;
   vRand = aRand.xyz;
@@ -490,8 +736,8 @@ precision highp float;
 attribute vec3 aBall;
 attribute vec4 aRand;
 uniform float uTime;
-uniform vec4 uWind;
-uniform sampler2D uNoiseTex;
+${NOISE_TEX}
+${WIND}
 varying vec3 vWorld;
 varying vec3 vBall;
 varying vec3 vRand;
@@ -499,13 +745,12 @@ void main() {
   mat4 m = modelMatrix * instanceMatrix;
   vec4 w = m * vec4(position, 1.0);
   vBall = normalize(mat3(m) * aBall);
-  vec2 d = uWind.xy;
-  vec2 a = vec2(dot(w.xz, d), dot(w.xz, vec2(-d.y, d.x)));
-  float gust = smoothstep(0.28, 0.80, textureLod(uNoiseTex, vec2(a.x - uTime * 12.0, a.y * 0.42) / 256.0 * 0.62, 0.0).r);
+  float gust = windGust(w.xz, uTime);
+  vec4 wk = wakeAt(w.xz);
   float U = max(uWind.z, 0.35);
   float high = smoothstep(1.0, 9.0, aRand.w);
   float sway = sin(uTime * (0.9 + 0.5 * aRand.y) + aRand.y * 37.0);
-  w.xz += uWind.xy * (U * (0.04 + 0.16 * gust) + sway * 0.08 * U) * high;
+  w.xz += (uWind.xy * (U * (0.14 + 0.42 * gust) + sway * 0.24 * U) + wk.xy * 1.05) * high;
   vWorld = w.xyz;
   vRand = aRand.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -517,6 +762,7 @@ precision highp float;
 uniform sampler2D tLeaf;
 uniform float uTime;
 uniform float uBlossom;
+uniform float uLodOn;
 varying vec2 vUv;
 varying vec3 vWorld;
 varying vec3 vBall;
@@ -524,8 +770,13 @@ varying vec3 vRand;
 ${NOISE}
 ${ATMOSPHERE}
 ${CLOUD_SHADOW}
+${DITHER_FN}
 void main() {
   float dist = distance(vWorld, uCamPos);
+  if (uLodOn > 0.5 && dist > 470.0) {
+    float fade = 1.0 - smoothstep(470.0, 550.0, dist);
+    if (fade <= 0.0 || treeIgn(gl_FragCoord.xy) > fade) discard;
+  }
   vec4 leaf = texture(tLeaf, vUv);
   float a = leaf.g;
   // Keep crowns solid and painterly from afar
@@ -536,24 +787,24 @@ void main() {
   vec3 V = normalize(uCamPos - vWorld);
   float tone = dot(N, uSunDir) * 0.5 + 0.5;
   float fine = mix(1.0, 0.25, smoothstep(60.0, 480.0, dist));
-  tone = tone * mix(0.55, 1.0, vRand.z) + ((vRand.x - 0.5) * 0.34 + (leaf.r / max(leaf.g, 0.05) - 0.75) * 0.45) * fine;
+  tone = tone * mix(0.48, 1.0, vRand.z) + ((vRand.x - 0.5) * 0.10 + (leaf.r / max(leaf.g, 0.05) - 0.75) * 0.14) * fine;
 
-  // 4-tone painted jade green foliage (ported directly from painted-valley-sunset)
-  vec3 gCol = mix(vec3(0.018, 0.11, 0.10), vec3(0.042, 0.22, 0.12), smoothstep(0.28, 0.42, tone));
-  gCol = mix(gCol, vec3(0.11, 0.39, 0.13), smoothstep(0.54, 0.68, tone));
-  gCol = mix(gCol, vec3(0.32, 0.58, 0.16), smoothstep(0.82, 0.92, tone));
+  // 4-tone painted jade green foliage (cool teal-blue shadow -> warm sunlit golden-green)
+  vec3 gCol = mix(vec3(0.014, 0.095, 0.115), vec3(0.045, 0.24, 0.13), smoothstep(0.22, 0.36, tone));
+  gCol = mix(gCol, vec3(0.14, 0.44, 0.13), smoothstep(0.44, 0.58, tone));
+  gCol = mix(gCol, vec3(0.40, 0.66, 0.16), smoothstep(0.66, 0.79, tone));
 
-  // 4-tone Xianxia peach-blossom palette (deep rose-plum shade -> blush -> pear white tips)
-  vec3 bCol = mix(vec3(0.26, 0.08, 0.16), vec3(0.62, 0.24, 0.38), smoothstep(0.28, 0.44, tone));
-  bCol = mix(bCol, vec3(0.92, 0.56, 0.68), smoothstep(0.54, 0.69, tone));
-  bCol = mix(bCol, vec3(0.99, 0.88, 0.91), smoothstep(0.82, 0.93, tone));
+  // 4-tone Xianxia peach-blossom palette (deep plum shade -> rose -> blush -> luminous pear-white)
+  vec3 bCol = mix(vec3(0.22, 0.07, 0.18), vec3(0.62, 0.24, 0.40), smoothstep(0.22, 0.36, tone));
+  bCol = mix(bCol, vec3(0.94, 0.56, 0.70), smoothstep(0.44, 0.58, tone));
+  bCol = mix(bCol, vec3(1.00, 0.91, 0.93), smoothstep(0.66, 0.79, tone));
 
   vec3 col = mix(gCol, bCol, uBlossom);
   float cs = cloudShadow(vWorld.xz, uTime);
-  vec3 light = uAmbSky * 1.18 + uAmbGround * 0.38 + uSunColor * (0.34 + 0.30 * smoothstep(0.45, 0.9, tone)) * mix(0.55, 1.0, cs);
-  float through = pow(max(dot(-V, uSunDir), 0.0), 2.0);
-  vec3 glowTint = mix(vec3(0.30, 0.52, 0.06), vec3(0.98, 0.58, 0.68), uBlossom);
-  col = col * light + glowTint * uSunColor * through * (0.06 + 0.24 * vRand.x * vRand.x);
+  vec3 light = uAmbSky * 1.18 + uAmbGround * 0.38 + uSunColor * (0.34 + 0.30 * smoothstep(0.38, 0.80, tone)) * mix(0.55, 1.0, cs);
+  float through = pow(max(dot(-V, uSunDir), 0.0), 2.0) * mix(0.25, 1.0, cs) * (0.30 + 0.70 * vRand.z);
+  vec3 glowTint = mix(vec3(0.48, 0.72, 0.08), vec3(1.00, 0.62, 0.74), uBlossom);
+  col = col * light + glowTint * uSunColor * through * (0.24 + 0.48 * vRand.x * vRand.x);
   gl_FragColor = vec4(applyAtmosphere(col, vWorld), a);
 }
 `;
@@ -563,6 +814,7 @@ precision highp float;
 uniform sampler2D tLeaf;
 uniform float uTime;
 uniform float uBlossom;
+uniform float uLodOn;
 varying vec3 vWorld;
 varying vec3 vBall;
 varying vec3 vRand;
@@ -570,25 +822,37 @@ ${NOISE}
 ${NOISE_TEX}
 ${ATMOSPHERE}
 ${CLOUD_SHADOW}
+${DITHER_FN}
 void main() {
+  float dist = distance(vWorld, uCamPos);
+  if (uLodOn > 0.5 && dist > 470.0) {
+    float fade = 1.0 - smoothstep(470.0, 550.0, dist);
+    if (fade <= 0.0 || treeIgn(gl_FragCoord.xy) > fade) discard;
+  }
   vec3 N = normalize(vBall);
   vec3 w = abs(N);
   vec2 uv = w.y > max(w.x, w.z) ? N.xz : w.x > w.z ? N.zy : N.xy;
   if (texture(tLeaf, uv * 2.3 + vRand.y * 7.0).g < 0.34) discard;
   if (!gl_FrontFacing) N = -N;
+  vec3 V = normalize(uCamPos - vWorld);
   float n = ntex(vWorld.xz * 2.2 + vWorld.y * 0.9).r;
   float tone = dot(N, uSunDir) * 0.5 + 0.5;
-  tone = tone * mix(0.55, 1.0, vRand.z) + (n - 0.5) * 0.34 - 0.04;
+  tone = tone * mix(0.48, 1.0, vRand.z) + (n - 0.5) * 0.12 - 0.03;
 
-  vec3 gCol = mix(vec3(0.016, 0.10, 0.095), vec3(0.038, 0.20, 0.115), smoothstep(0.28, 0.42, tone));
-  gCol = mix(gCol, vec3(0.10, 0.35, 0.12), smoothstep(0.56, 0.70, tone));
+  vec3 gCol = mix(vec3(0.014, 0.095, 0.115), vec3(0.045, 0.24, 0.13), smoothstep(0.22, 0.36, tone));
+  gCol = mix(gCol, vec3(0.14, 0.44, 0.13), smoothstep(0.44, 0.58, tone));
+  gCol = mix(gCol, vec3(0.40, 0.66, 0.16), smoothstep(0.66, 0.79, tone));
 
-  vec3 bCol = mix(vec3(0.22, 0.07, 0.14), vec3(0.54, 0.21, 0.34), smoothstep(0.28, 0.44, tone));
-  bCol = mix(bCol, vec3(0.84, 0.48, 0.62), smoothstep(0.56, 0.70, tone));
+  vec3 bCol = mix(vec3(0.22, 0.07, 0.18), vec3(0.62, 0.24, 0.40), smoothstep(0.22, 0.36, tone));
+  bCol = mix(bCol, vec3(0.94, 0.56, 0.70), smoothstep(0.44, 0.58, tone));
+  bCol = mix(bCol, vec3(1.00, 0.91, 0.93), smoothstep(0.66, 0.79, tone));
 
   vec3 col = mix(gCol, bCol, uBlossom);
   float cs = cloudShadow(vWorld.xz, uTime);
-  col *= uAmbSky * 1.12 + uAmbGround * 0.36 + uSunColor * (0.28 + 0.22 * smoothstep(0.45, 0.9, tone)) * mix(0.55, 1.0, cs);
+  col *= uAmbSky * 1.12 + uAmbGround * 0.36 + uSunColor * (0.28 + 0.24 * smoothstep(0.38, 0.80, tone)) * mix(0.55, 1.0, cs);
+  float through = pow(max(dot(-V, uSunDir), 0.0), 2.0) * mix(0.25, 1.0, cs) * (0.30 + 0.70 * vRand.z);
+  vec3 glowTint = mix(vec3(0.48, 0.72, 0.08), vec3(1.00, 0.62, 0.74), uBlossom);
+  col += glowTint * uSunColor * through * 0.22;
   gl_FragColor = vec4(applyAtmosphere(col, vWorld), 1.0);
 }
 `;
@@ -596,12 +860,20 @@ void main() {
 const WOOD_VERT = /* glsl */`
 precision highp float;
 attribute vec2 aBark;
+uniform float uTime;
+${NOISE_TEX}
+${WIND}
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec2 vBark;
 void main() {
   mat4 m = modelMatrix * instanceMatrix;
   vec4 w = m * vec4(position, 1.0);
+  float gust = windGust(w.xz, uTime);
+  vec4 wk = wakeAt(w.xz);
+  float U = max(uWind.z, 0.35);
+  float high = smoothstep(0.6, 9.0, position.y);
+  w.xz += (uWind.xy * (U * (0.14 + 0.42 * gust)) + wk.xy * 0.80) * high;
   vWorld = w.xyz;
   vNormal = normalize(mat3(m) * normal);
   vBark = aBark;
@@ -612,13 +884,20 @@ void main() {
 const WOOD_FRAG = /* glsl */`
 precision highp float;
 uniform float uTime;
+uniform float uLodOn;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec2 vBark;
 ${NOISE}
 ${NOISE_TEX}
 ${ATMOSPHERE}
+${DITHER_FN}
 void main() {
+  float dist = distance(vWorld, uCamPos);
+  if (uLodOn > 0.5 && dist > 470.0) {
+    float fade = 1.0 - smoothstep(470.0, 550.0, dist);
+    if (fade <= 0.0 || treeIgn(gl_FragCoord.xy) > fade) discard;
+  }
   vec3 N = normalize(vNormal);
   float stroke = ntex(vec2(vBark.x * 12.0, vBark.y * 0.75)).r;
   float patchy = ntex(vec2(vBark.x * 4.5 + 0.3, vBark.y * 0.35)).g;
@@ -630,5 +909,98 @@ void main() {
   float sun = smoothstep(-0.15, 0.6, dot(N, uSunDir)) * mix(0.25, 1.0, spot);
   vec3 lit = col * (uSunColor * sun * 0.58 + mix(uAmbGround * 1.4, uAmbSky * 1.05, N.y * 0.5 + 0.5));
   gl_FragColor = vec4(applyAtmosphere(lit, vWorld), 1.0);
+}
+`;
+
+const BILLBOARD_VERT = /* glsl */`
+precision highp float;
+attribute vec4 aInstA;  // x, y, z, scale
+attribute vec2 aInstB;  // sy, phase
+uniform float uTime;
+uniform vec3 uCamPos;
+uniform vec3 uBb;     // halfW, y0, y1
+${NOISE_TEX}
+${WIND}
+varying vec2 vUv;
+varying vec3 vWorld;
+varying vec3 vRight;
+varying vec3 vFwd;
+varying float vDist;
+void main() {
+  vec3 base = aInstA.xyz;
+  float sc = aInstA.w;
+  float sy = aInstB.x;
+  float ph = aInstB.y;
+  vec3 toCam = vec3(uCamPos.x - base.x, 0.0, uCamPos.z - base.z);
+  float lenXZ = max(length(toCam), 1e-3);
+  vec3 fwd = toCam / lenXZ;
+  vec3 right = vec3(fwd.z, 0.0, -fwd.x);
+  float ly = mix(uBb.y, uBb.z, position.y) * sy;
+  vec3 wp = base + right * (position.x * uBb.x * sc) + vec3(0.0, ly, 0.0);
+  float gust = windGust(base.xz, uTime);
+  float U = max(uWind.z, 0.35);
+  float sway = sin(uTime * (0.9 + 0.5 * ph) + ph * 37.0);
+  wp.xz += uWind.xy * (U * (0.14 + 0.42 * gust) + sway * 0.24 * U) * position.y;
+  vUv = uv;
+  vWorld = wp;
+  vRight = right;
+  vFwd = fwd;
+  vDist = distance(base, uCamPos);
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+}
+`;
+
+const BILLBOARD_FRAG = /* glsl */`
+precision highp float;
+uniform sampler2D tImpostor;
+uniform float uTime;
+uniform float uBlossom;
+varying vec2 vUv;
+varying vec3 vWorld;
+varying vec3 vRight;
+varying vec3 vFwd;
+varying float vDist;
+${NOISE}
+${ATMOSPHERE}
+${CLOUD_SHADOW}
+${DITHER_FN}
+void main() {
+  if (vDist < 540.0) {
+    float fade = smoothstep(460.0, 540.0, vDist);
+    if (fade <= 0.0 || treeIgn(gl_FragCoord.xy) > fade) discard;
+  }
+  vec4 d = texture(tImpostor, vUv);
+  if (d.a < 0.35) discard;
+  // Un-premultiply RGB by alpha so mipmapped edge texels preserve true normal & bark/leaf code
+  vec3 raw = clamp(d.rgb / max(d.a, 0.01), 0.0, 1.0);
+  if (raw.b < 0.14) {
+    vec3 bark = vec3(0.14, 0.11, 0.08);
+    vec3 lit = bark * (uSunColor * 0.32 + mix(uAmbGround * 1.4, uAmbSky * 1.05, 0.5));
+    gl_FragColor = vec4(applyAtmosphere(lit, vWorld), 1.0);
+    return;
+  }
+  float nx = raw.r * 2.0 - 1.0;
+  float ny = raw.g * 2.0 - 1.0;
+  float nz = sqrt(max(0.0, 1.0 - nx * nx - ny * ny));
+  vec3 N = normalize(vRight * nx + vec3(0.0, ny, 0.0) + vFwd * nz);
+  vec3 V = normalize(uCamPos - vWorld);
+  float open = clamp((raw.b - 0.22) / 0.78, 0.0, 1.0);
+  float tone = (dot(N, uSunDir) * 0.5 + 0.5) * mix(0.48, 1.0, open);
+
+  vec3 gCol = mix(vec3(0.014, 0.095, 0.115), vec3(0.045, 0.24, 0.13), smoothstep(0.22, 0.36, tone));
+  gCol = mix(gCol, vec3(0.14, 0.44, 0.13), smoothstep(0.44, 0.58, tone));
+  gCol = mix(gCol, vec3(0.40, 0.66, 0.16), smoothstep(0.66, 0.79, tone));
+
+  vec3 bCol = mix(vec3(0.22, 0.07, 0.18), vec3(0.62, 0.24, 0.40), smoothstep(0.22, 0.36, tone));
+  bCol = mix(bCol, vec3(0.94, 0.56, 0.70), smoothstep(0.44, 0.58, tone));
+  bCol = mix(bCol, vec3(1.00, 0.91, 0.93), smoothstep(0.66, 0.79, tone));
+
+  vec3 col = mix(gCol, bCol, uBlossom);
+  float cs = cloudShadow(vWorld.xz, uTime);
+  vec3 light = uAmbSky * 1.18 + uAmbGround * 0.38 + uSunColor * (0.34 + 0.30 * smoothstep(0.38, 0.80, tone)) * mix(0.55, 1.0, cs);
+  float through = pow(max(dot(-V, uSunDir), 0.0), 2.0) * mix(0.25, 1.0, cs) * (0.30 + 0.70 * open);
+  vec3 glowTint = mix(vec3(0.48, 0.72, 0.08), vec3(1.00, 0.62, 0.74), uBlossom);
+  col = col * light + glowTint * uSunColor * through * 0.34;
+  gl_FragColor = vec4(applyAtmosphere(col, vWorld), 1.0);
 }
 `;

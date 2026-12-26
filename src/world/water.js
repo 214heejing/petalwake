@@ -226,7 +226,7 @@ void main(){
   // waves calm down in shallow, sheltered water and fade out toward the horizon
   vec4 light = textureLod(uLightTex, worldUV(xz), 0.0);
   float off = shoreDist(light.b);                          // metres offshore (+) / inland (-)
-  float shelter = mix(0.30, 1.0, smoothstep(0.0, 110.0, off));
+  float shelter = mix(0.06, 1.0, smoothstep(0.0, 110.0, off));
   float amp = uSea * shelter / (1.0 + pow(r / 1400.0, 2.0));
   vec3 n; float fold;
   vec3 d = gerstner(xz, uTime, amp, n, fold);

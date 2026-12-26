@@ -330,15 +330,15 @@ RIVER_SPECS = [
         "name": "飞霞天瀑河",
         "kind": "skyfall",
         "pool": [2120.0, 660.0, 42.0],
-        "w0": 5.0,
-        "w1": 10.2,
+        "w0": 5.5,
+        "w1": 11.5,
         "cliff_fall": False,
         "ctrl": np.array([
             [2120.0,  660.0],
-            [2280.0,  840.0],
-            [2520.0, 1040.0],
-            [2760.0, 1210.0],
-            [2980.0, 1340.0],
+            [2020.0,  860.0],
+            [1920.0, 1100.0],
+            [1820.0, 1360.0],
+            [1680.0, 1640.0],
         ]),
     },
 ]
@@ -1195,7 +1195,7 @@ def main():
         if idx_r == 0:
             primary_fall = pts[int(brink.min()) if len(brink) else -1].astype(np.float64)
         path_h = ndimage.map_coordinates(h0, [fz, fx], order=1)
-        bed = path_h.copy() - 2.2
+        bed = path_h.copy() - 2.6
         if spec["cliff_fall"]:
             lip = float(max(path_h[lip_i] - 7.5, 4.0))
         else:
@@ -1209,6 +1209,14 @@ def main():
         graded = src + (lip - src) * (s_norm ** 0.88)
         bed = np.minimum(bed, graded)
         bed = np.minimum.accumulate(bed)
+        # Smooth local kinks while preserving strict downhill descent up to lip_i
+        min_drop = max(0.015, (src - lip) / max(lip_i, 1) * 0.12)
+        for _ in range(3):
+            for ii in range(1, lip_i):
+                bed[ii] = min(bed[ii], 0.25 * bed[ii - 1] + 0.5 * bed[ii] + 0.25 * bed[ii + 1])
+        for ii in range(1, lip_i + 1):
+            if bed[ii] > bed[ii - 1] - min_drop:
+                bed[ii] = bed[ii - 1] - min_drop
         bed[lip_i:] = bed[lip_i]
         half_w = (spec["w0"] + (spec["w1"] - spec["w0"]) * s_norm) * (1.0 + 0.25 * np.sin(rcum / 34.0 + idx_r * 1.7) * np.sin(rcum / 89.0))
         seg_s = np.clip(rarc, 0, rcum[lip_i])
@@ -1216,7 +1224,7 @@ def main():
         hw_at = np.interp(seg_s, rcum, half_w).astype(np.float32)
         rise = np.clip(rd - hw_at, 0, None)
         v_bed = np.where(rd < 480.0, bed_at + rise * 0.11 + rise * rise * 0.0055, 1e9).astype(np.float32)
-        v_bed = np.where(rise <= 0.0, bed_at - 1.1 * (1.0 - (rd / np.maximum(hw_at, 1e-3)) ** 2), v_bed).astype(np.float32)
+        v_bed = np.where(rise <= 0.0, bed_at - 2.1 * (1.0 - (rd / np.maximum(hw_at, 1e-3)) ** 2), v_bed).astype(np.float32)
         if spec["pool"] is not None:
             px, pz, pr = spec["pool"]
             pd = np.hypot(XX - px, ZZ - pz)
@@ -1263,20 +1271,24 @@ def main():
     hs = ndimage.gaussian_filter(h, 1.2)
     k = np.clip(np.log1p(flow) / 7.0, 0, 1) * 0.5 * (weight > 0.01)
     h = (h * (1 - k) + hs * k).astype(np.float32)
-    # restore river beds, plunge pools and sea floor
-    in_bed = rdist < hw_at + 1.5
-    h = np.where(in_bed & land, np.minimum(h, river_bed), h)
-    for spec in RIVER_SPECS:
-        if spec["pool"] is not None:
-            px, pz, pr = spec["pool"]
-            pd = np.hypot(XX - px, ZZ - pz)
-            h = np.where((pd < pr + 6.0) & land, np.minimum(h, river_bed), h)
     h[~land] = hb[~land]
     tick("thermal + cleanup")
 
     # ---- micro relief: meadow hummocks so the ground is never dead flat at grass height
     slope = np.hypot(*np.gradient(h, CELL)).astype(np.float32)
     relief(h, slope, rdist, N, CELL, HALF, SEED)
+    # Restore river beds, plunge pools and sea floor AFTER relief() so zero uphill bumps survive
+    w_core = np.clip((hw_at + 3.0 - rdist) / 3.5, 0.0, 1.0).astype(np.float32)
+    inland_core = land & (d_in > 32.0) & (rdist < hw_at + 3.0)
+    h = np.where(inland_core, h * (1.0 - w_core) + river_bed * w_core, h)
+    coastal_bed = land & (d_in <= 32.0) & (rdist < hw_at + 2.5)
+    h = np.where(coastal_bed, np.minimum(h, river_bed), h)
+    for spec in RIVER_SPECS:
+        if spec["pool"] is not None:
+            px, pz, pr = spec["pool"]
+            pd = np.hypot(XX - px, ZZ - pz)
+            h = np.where((pd < pr + 6.0) & land, np.minimum(h, river_bed), h)
+    h[~land] = hb[~land]
     slope = np.hypot(*np.gradient(h, CELL)).astype(np.float32)
 
     # ---- reserve flat-ish zones for future Phase 3 Chinese towns (excluded from random props)

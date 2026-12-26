@@ -16,22 +16,23 @@ import { shared } from '../core/ctx.js';
 import { NOISE, NOISE_TEX, ATMOSPHERE, CLOUD_SHADOW, MEADOW, SHADOW } from '../shaders/common.js';
 import { SKY_UNIFORMS, CLOUD_LOOKUP } from './sky.js';
 import { makeWaveNormalTexture } from './water.js';
+import { SkyMeadow, bakeIslandSurfaceTex } from './skyMeadow.js';
 
 const SPR_PUFF = 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 export class SkyIslands {
-  static async load(renderer, terrain, sky, base = './assets/skyislands') {
+  static async load(renderer, terrain, sky, base = './assets/skyislands', quality = 'high') {
     const manifest = await fetch(`${base}/manifest.json`).then((r) => r.json());
     const loader = new GLTFLoader();
     const [pavGltf, islandGltfs] = await Promise.all([
       loader.loadAsync(`${base}/${manifest.pavilion}`),
       Promise.all(manifest.islands.map((isl) => loader.loadAsync(`${base}/${isl.file}`))),
     ]);
-    return new SkyIslands(terrain, sky, manifest, pavGltf, islandGltfs);
+    return new SkyIslands(terrain, sky, manifest, pavGltf, islandGltfs, quality);
   }
 
-  constructor(terrain, sky, manifest, pavGltf, islandGltfs) {
+  constructor(terrain, sky, manifest, pavGltf, islandGltfs, quality = 'high') {
     this.terrain = terrain;
     this.group = new THREE.Group();
     this.islands = [];
@@ -63,17 +64,22 @@ export class SkyIslands {
       side: THREE.DoubleSide,
     });
 
-    // 3. Sky lake reflective emerald water shader
+    // 3. Sky lake reflective emerald water shader (base template cloned per island for flow direction)
     const ripple = makeWaveNormalTexture();
-    this.lakeMat = new THREE.ShaderMaterial({
+    this.rippleTex = ripple;
+    this.skyRef = sky;
+    this.lakeBaseUniforms = shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex', 'uShadowTex', 'uShadowMat', 'uShadowOn');
+
+    // 3b. Flowing sky-spillway ribbon bridging every sky lake cleanly to its waterfall brink
+    this.streamMat = new THREE.ShaderMaterial({
       uniforms: {
-        ...shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex', 'uShadowTex', 'uShadowMat', 'uShadowOn'),
+        ...shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex'),
         uRipple: { value: ripple },
         uCloudTex: sky.cloudTex,
         uCloudOn: sky.cloudOn,
       },
-      vertexShader: SKY_LAKE_VERT,
-      fragmentShader: SKY_LAKE_FRAG,
+      vertexShader: SKY_STREAM_VERT,
+      fragmentShader: SKY_STREAM_FRAG,
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -92,7 +98,6 @@ export class SkyIslands {
     });
 
     const allTrees = [];
-    const allGrass = [];
     const allVines = [];
     const allWisps = [];
     const allPavs = [];
@@ -107,17 +112,40 @@ export class SkyIslands {
         mesh.renderOrder = 260;
         this.group.add(mesh);
       }
+      const meadowMap = meshGeo ? bakeIslandSurfaceTex(meta, meshGeo) : null;
 
-      // Sky lake disc inside carved basin
+      // Sky lake disc inside carved basin (with per-island flow direction toward waterfall exit)
       if (meta.lake) {
         const lk = meta.lake;
+        const flowDir = new THREE.Vector2(0, 1);
+        if (meta.waterfall) {
+          flowDir.set(meta.waterfall.top[0] - lk.x, meta.waterfall.top[2] - lk.z);
+          if (flowDir.lengthSq() > 1e-4) flowDir.normalize();
+          else flowDir.set(0, 1);
+        }
+        const lakeMat = new THREE.ShaderMaterial({
+          uniforms: {
+            ...this.lakeBaseUniforms,
+            uRipple: { value: this.rippleTex },
+            uCloudTex: this.skyRef.cloudTex,
+            uCloudOn: this.skyRef.cloudOn,
+            uFlowDir: { value: flowDir },
+            uHasFall: { value: meta.waterfall ? 1.0 : 0.0 },
+          },
+          vertexShader: SKY_LAKE_VERT,
+          fragmentShader: SKY_LAKE_FRAG,
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        });
         const lg = new THREE.CircleGeometry(1.0, 56);
         lg.rotateX(-Math.PI / 2);
-        const lm = new THREE.Mesh(lg, this.lakeMat);
+        const lm = new THREE.Mesh(lg, lakeMat);
         lm.position.set(lk.x, lk.y, lk.z);
         lm.scale.set(lk.rx * 1.06, 1, lk.rz * 1.06);
         lm.renderOrder = 265;
         this.group.add(lm);
+        if (meta.waterfall) this._buildSkySpillway(lk, meta.waterfall);
       }
 
       // Sky-to-ground ballistic waterfall
@@ -144,7 +172,6 @@ export class SkyIslands {
 
       for (const pv of meta.pavilions || []) allPavs.push(pv);
       for (const tr of meta.trees || []) allTrees.push(tr);
-      for (const gr of meta.grassSpots || []) allGrass.push(gr);
       for (const vn of meta.vines || []) allVines.push(vn);
 
       // Soft drifting cloud wisps hugging the tapered underside of each floating island
@@ -168,6 +195,7 @@ export class SkyIslands {
         cy: meta.pos[1],
         cz: meta.pos[2],
         boundR: Math.max(meta.rx, meta.rz) * 1.18,
+        meadow: meadowMap,
       });
     });
 
@@ -189,8 +217,9 @@ export class SkyIslands {
     // Expose floating-island tree placements so PaintedTrees renders all ground + sky trees together
     this.treePlacements = allTrees;
 
-    // Dense swaying grass & peach/pear/lilac/gold wildflower tufts on island tops
-    this._buildGrass(allGrass);
+    // Ground-parity Bezier brushstroke grass & petaled wildflower meadow on all 14 floating islands
+    this.skyMeadow = new SkyMeadow(this.islands, quality);
+    this.group.add(this.skyMeadow.group);
 
     // Avatar-style hanging leafy vines draping off cliffs
     this._buildVines(allVines);
@@ -201,122 +230,8 @@ export class SkyIslands {
     this.acc = new Float32Array(Math.max(2, this.falls.length * 2));
   }
 
-  _buildGrass(spots) {
-    if (!spots.length) return;
-    // 3-blade curved arched painterly clump (each blade 2 segments, radiating outward)
-    const pos = [], uv = [], binfo = [], idx = [];
-    const blades = 3;
-    for (let b = 0; b < blades; b++) {
-      const a = (b / blades) * Math.PI * 2 + 0.35;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const sx = -sa, sz = ca;
-      const h = 1.48 + (b === 1 ? 0.34 : b === 2 ? -0.14 : 0.08);
-      const arch = 0.56 + (b % 2) * 0.16;
-      const base = pos.length / 3;
-      const segs = 2;
-      for (let i = 0; i <= segs; i++) {
-        const t = i / segs;
-        const w = (1.0 - Math.pow(t, 1.55)) * 0.28 + 0.04;
-        const out = arch * t * t;
-        const ox = ca * out, oz = sa * out, oy = h * t * (1.0 - 0.14 * t);
-        pos.push(ox - sx * w, oy, oz - sz * w, ox + sx * w, oy, oz + sz * w);
-        uv.push(0, t, 1, t);
-        binfo.push(b / blades, t, b / blades, t);
-      }
-      for (let i = 0; i < segs; i++) {
-        const k = base + i * 2;
-        idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
-    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
-    g.setAttribute('aBlade', new THREE.BufferAttribute(new Float32Array(binfo), 2));
-    g.setIndex(idx);
-
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { ...shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex', 'uStrokesTex', 'uWind') },
-      vertexShader: /* glsl */`
-        attribute vec2 aBlade; // blade phase, t
-        uniform float uTime;
-        uniform vec3 uCamPos;
-        uniform vec4 uWind;
-        uniform sampler2D uNoiseTex;
-        uniform sampler2D uStrokesTex;
-        varying vec2 vUv;
-        varying vec3 vWorld;
-        varying float vHue;
-        varying float vTone;
-        varying float vGust;
-        void main() {
-          vUv = uv;
-          vec4 w0 = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-          float dist = distance(w0.xyz, uCamPos);
-          float fade = smoothstep(580.0, 320.0, dist);
-          if (fade <= 0.01) {
-            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-            return;
-          }
-          vHue = fract(sin(dot(w0.xz, vec2(12.9898, 78.233))) * 43758.5453);
-          float dab = (textureLod(uStrokesTex, w0.xz / 10.0, 0.0).r - 0.5) * 0.6 + (textureLod(uStrokesTex, w0.xz.yx / 32.0 + 0.37, 0.0).r - 0.5) * 0.8;
-          vec2 wd = uWind.xy;
-          vec2 wa = vec2(dot(w0.xz, wd), dot(w0.xz, vec2(-wd.y, wd.x)));
-          float gust = smoothstep(0.28, 0.80, textureLod(uNoiseTex, vec2(wa.x - uTime * 12.0, wa.y * 0.42) / 256.0 * 0.62, 0.0).r);
-          vGust = gust;
-          vTone = 0.55 + dab * 0.65 + (aBlade.x - 0.5) * 0.14 + (uv.y - 0.5) * 0.16 + 0.12 * gust;
-          vec3 p = position * fade;
-          float t = uv.y;
-          float sway = (0.14 + 0.46 * gust + 0.12 * sin(uTime * 2.1 + w0.x * 0.14 + w0.z * 0.11 + aBlade.x * 6.28)) * t * t;
-          p.x += wd.x * sway;
-          p.z += wd.y * sway;
-          vec4 w = instanceMatrix * vec4(p, 1.0);
-          vWorld = w.xyz;
-          gl_Position = projectionMatrix * viewMatrix * w;
-        }
-      `,
-      fragmentShader: /* glsl */`
-        precision highp float;
-        varying vec2 vUv;
-        varying vec3 vWorld;
-        varying float vHue;
-        varying float vTone;
-        varying float vGust;
-        ${NOISE}
-        ${ATMOSPHERE}
-        ${MEADOW}
-        void main() {
-          vec3 gBase = meadowGreen(vTone - 0.18) * 0.72;
-          vec3 gTip = meadowGreen(vTone + 0.12) * 1.18;
-          vec3 blossom;
-          float bSel = fract(vHue * 11.7);
-          if (bSel < 0.36) blossom = vec3(0.96, 0.56, 0.72);      // peach pink
-          else if (bSel < 0.62) blossom = vec3(0.98, 0.96, 0.90); // pear white
-          else if (bSel < 0.82) blossom = vec3(0.76, 0.58, 0.94); // lilac
-          else blossom = vec3(0.99, 0.82, 0.22);                  // golden wildflower
-          vec3 tip = vHue > 0.62 ? mix(gTip, blossom, smoothstep(0.45, 0.95, vUv.y)) : gTip;
-          vec3 alb = mix(gBase, tip, smoothstep(0.08, 0.92, vUv.y));
-          vec3 V = normalize(uCamPos - vWorld);
-          float back = pow(saturate(dot(V, -uSunDir) * 0.5 + 0.5), 3.0);
-          vec3 lit = alb * (uSunColor * (0.34 + 0.16 * vGust) + uAmbSky * 0.76 + uAmbGround * 0.38);
-          lit += alb * vec3(1.0, 1.16, 0.36) * uSunColor * back * 0.24 * vUv.y;
-          gl_FragColor = vec4(applyAtmosphere(lit, vWorld), 1.0);
-        }
-      `,
-      side: THREE.DoubleSide,
-    });
-
-    const mesh = new THREE.InstancedMesh(g, mat, spots.length);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3();
-    spots.forEach(([x, y, z], i) => {
-      q.setFromAxisAngle(up, (i * 2.3999) % (Math.PI * 2));
-      const sc = 0.88 + (i % 5) * 0.24;
-      m4.compose(p.set(x, y - 0.14, z), q, s.set(sc, sc * 0.95, sc));
-      mesh.setMatrixAt(i, m4);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 268;
-    this.group.add(mesh);
+  updateMeadow(camera) {
+    this.skyMeadow?.update(camera);
   }
 
   _buildVines(list) {
@@ -451,6 +366,48 @@ export class SkyIslands {
     mesh.frustumCulled = false;
     mesh.renderOrder = 250;
     this.group.add(mesh);
+  }
+
+  _buildSkySpillway(lk, wf) {
+    const dx = wf.top[0] - lk.x, dz = wf.top[2] - lk.z;
+    const distC = Math.hypot(dx, dz);
+    if (distC < 1e-3) return;
+    const tx = dx / distC, tz = dz / distC;
+    const rDir = 1.0 / Math.max(Math.hypot(tx / Math.max(lk.rx, 1), tz / Math.max(lk.rz, 1)), 1e-4);
+    const sx = lk.x + tx * rDir * 0.52;
+    const sz = lk.z + tz * rDir * 0.52;
+    const ex = wf.top[0], ez = wf.top[2];
+    const len = Math.hypot(ex - sx, ez - sz);
+    if (len < 1.0) return;
+
+    const SEGS = 14, AC = 5;
+    const pos = [], flow = [], dir = [], idx = [];
+    for (let i = 0; i <= SEGS; i++) {
+      const t = i / SEGS;
+      const cx = sx + (ex - sx) * t;
+      const cz = sz + (ez - sz) * t;
+      const cy = THREE.MathUtils.lerp(lk.y + 0.04, wf.top[1] + 0.06, t);
+      const hw = THREE.MathUtils.lerp(wf.width * 0.72, wf.width * 0.56, t);
+      for (let j = 0; j < AC; j++) {
+        const u = (j / (AC - 1)) * 2 - 1;
+        pos.push(cx - tz * u * hw, cy, cz + tx * u * hw);
+        flow.push(u, t * len, t, hw);
+        dir.push(tx, tz);
+      }
+    }
+    for (let i = 0; i < SEGS; i++) for (let j = 0; j < AC - 1; j++) {
+      const a = i * AC + j, b = a + 1, c = a + AC, d = c + 1;
+      idx.push(a, b, c, b, d, c);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 4));
+    g.setAttribute('aDir', new THREE.Float32BufferAttribute(dir, 2));
+    g.setIndex(idx);
+    const m = new THREE.Mesh(g, this.streamMat);
+    m.frustumCulled = false;
+    m.renderOrder = 266;
+    this.group.add(m);
   }
 
   _buildWaterfall(wf, terrain) {
@@ -773,18 +730,35 @@ void main() {
   rockC *= mix(1.0, 0.48, wetW);
   rockR = mix(rockR, 0.18, wetW);
 
-  // ---- top meadow (painted-valley-sunset brushwork + Xianxia blossom wash)
-  Mat mg = samp(L_GROUND, P.xz / 2.6, dPx.xz / 2.6, dPy.xz / 2.6);
-  Mat mg2 = sampS(L_GROUND, P.xz / 10.2 + 0.29, dPx.xz / 10.2, dPy.xz / 10.2);
+  // ---- top meadow (matches terrain.js 1-to-1: 3-scale uStrokesTex brushwork + contour lines + flowerMean wash)
+  Mat mg = samp(L_GROUND, P.xz / 2.3, dPx.xz / 2.3, dPy.xz / 2.3);
+  Mat mg2 = sampS(L_GROUND, P.xz / 9.7 + 0.37, dPx.xz / 9.7, dPy.xz / 9.7);
   vec3 tint = meadowTint(P.xz, wetW);
-  float br = (texture(uStrokesTex, P.xz / 10.0).r - 0.5) * 0.6 + (texture(uStrokesTex, P.xz.yx / 34.0 + 0.37).r - 0.5) * 0.85;
-  vec3 paintedTop = meadowGreen(clamp(0.56 + br * 0.70, 0.0, 1.0)) * 1.15;
   vec3 gDetail = mix(mg.c / uMean[3], mg2.c / uMean[3], 0.45);
-  float nearK = 1.0 - smoothstep(80.0, 260.0, dist);
-  vec3 meadowC = mix(mix(tint * 1.24, paintedTop, 0.58), paintedTop * 0.78 * gDetail, nearK * 0.72 + 0.22);
-  float petalWash = smoothstep(0.42, 0.78, nzA.b * 0.65 + nzB.a * 0.35) * (1.0 - wetW) * 0.54;
-  vec3 petalTint = mix(vec3(0.95, 0.74, 0.82), vec3(0.98, 0.92, 0.74), smoothstep(0.35, 0.75, nzA.r));
-  meadowC = mix(meadowC, petalTint, petalWash);
+  float nearK = 1.0 - smoothstep(60.0, 150.0, dist);
+  vec3 swardFar = tint * 1.20 + vec3(0.010, 0.028, 0.0);
+  vec3 swardNear = tint * 0.62 * gDetail;
+  float stNear = (texture(uStrokesTex, P.xz / 6.0).r - 0.5) * 0.55 * nearK;
+  float stMid = (texture(uStrokesTex, P.xz.yx / 27.0 + 0.37).r - 0.5) * 0.72;
+  float stFar = (texture(uStrokesTex, P.xz / 95.0 + 0.11).r - 0.5) * 0.85;
+  float brush = stNear + stMid + stFar;
+  float mott = ntexA(P.xz * 0.55).r * 0.5 + nzA.b * 0.3 + nzB.a * 0.2;
+  float pTone = clamp(0.54 + brush * 0.65 + (mott - 0.5) * 0.45, 0.0, 1.0);
+  vec3 paintedG = meadowGreen(pTone);
+  swardFar = mix(swardFar * (0.72 + 0.58 * mott), paintedG * 1.12, 0.58);
+  swardFar = mix(swardFar, swardFar * vec3(1.18, 1.10, 0.74), smoothstep(0.55, 0.85, ntex(P.xz * 0.12 + 7.0).g) * 0.42);
+  float cCoord = (P.y + 7.0 * ntexA(P.xz * 0.38).g) / 11.0;
+  float cW = max(fwidth(cCoord), 1e-4);
+  float cLine = (1.0 - smoothstep(1.2, 2.8, abs(fract(cCoord) - 0.5) / cW)) * smoothstep(90.0, 220.0, dist) * (1.0 - smoothstep(1800.0, 3600.0, dist));
+  float cHere = smoothstep(0.46, 0.56, ntexA(P.xz * 0.28 + floor(cCoord) * 0.37).b);
+  swardFar = mix(swardFar, fract(floor(cCoord) * 0.618) < 0.6 ? vec3(0.32, 0.48, 0.16) : swardFar * vec3(0.68, 0.84, 0.90), cLine * cHere * 0.32);
+  swardNear = mix(swardNear, paintedG * 0.68 * gDetail, 0.38);
+  vec3 meadowC = mix(swardFar * mix(vec3(1.0), gDetail, 0.32), swardNear, nearK);
+  float spField = clamp(ntexA(P.xz * 0.045 + 3.1).r * 0.85 + 0.05, 0.0, 1.0);
+  float fDrift = smoothstep(0.34, 0.78, nzA.b * 0.60 + nzB.a * 0.40) * (1.0 - wetW);
+  float speck = smoothstep(0.42, 0.62, nzB.b * 0.65 + nzA.r * 0.35);
+  float fAmt = fDrift * mix(0.40, 0.72, 1.0 - nearK) * mix(0.55 + 0.9 * speck, 1.0, smoothstep(40.0, 260.0, dist));
+  meadowC = mix(meadowC, flowerMean(spField), saturate(fAmt));
 
   // ---- flagstone reserved palace terrace
   Mat mf = sampS(L_FLAG, P.xz / 4.2, dPx.xz / 4.2, dPy.xz / 4.2);
@@ -885,34 +859,143 @@ varying vec3 vWorld;
 varying vec2 vLocal;
 uniform float uTime;
 uniform sampler2D uRipple;
+uniform vec2 uFlowDir;
+uniform float uHasFall;
 ${NOISE}
 ${NOISE_TEX}
 ${ATMOSPHERE}
 ${CLOUD_LOOKUP}
+float skyVoronoiCaustic(vec2 p, float t){
+  vec2 n = floor(p), f = fract(p);
+  float d1 = 8.0, d2 = 8.0;
+  for (int j = -1; j <= 1; j++){
+    for (int i = -1; i <= 1; i++){
+      vec2 g = vec2(float(i), float(j));
+      vec2 h = hash22(n + g);
+      vec2 o = 0.5 + 0.44 * sin(t + 6.2831853 * h);
+      vec2 r = g + o - f;
+      float d = dot(r, r);
+      if (d < d1){ d2 = d1; d1 = d; }
+      else if (d < d2){ d2 = d; }
+    }
+  }
+  return pow(saturate(1.0 - (sqrt(d2) - sqrt(d1)) * 2.3), 4.0);
+}
 void main() {
-  float r = length(vLocal);
+  float edgeNz = (ntex(vWorld.xz * 1.4).r - 0.5) * 0.14;
+  float r = length(vLocal) + edgeNz;
   if (r > 1.0) discard;
   vec3 V = normalize(uCamPos - vWorld);
   float dist = distance(vWorld, uCamPos);
-  vec2 r1 = texture(uRipple, vWorld.xz / 14.0 + vec2(uTime * 0.022, -uTime * 0.015)).xy - 0.5;
-  vec2 r2 = texture(uRipple, vWorld.xz.yx / 5.5 + vec2(-uTime * 0.03, uTime * 0.024)).xy - 0.5;
-  vec2 rip = (r1 + r2 * 0.6) * 0.08 * smoothstep(1.0, 0.72, r) / (1.0 + dist * 0.006);
+  vec2 fd = normalize(uFlowDir);
+  vec2 perp = vec2(-fd.y, fd.x);
+  float along = dot(vLocal, fd);
+  float across = abs(dot(vLocal, perp));
+
+  // Broad serene ripples gently drifting toward the waterfall exit
+  vec2 r1 = texture(uRipple, vWorld.xz / 40.0 - fd * uTime * 0.014).xy - 0.5;
+  vec2 r2 = texture(uRipple, vWorld.xz.yx / 18.0 - fd.yx * uTime * 0.019 + 0.37).xy - 0.5;
+  vec2 rip = (r1 + r2 * 0.5) * 0.07 * smoothstep(1.0, 0.72, r) / (1.0 + dist * 0.006);
   vec3 N = normalize(vec3(rip.x, 1.0, rip.y));
   vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02; R = normalize(R);
   vec3 sky = skyBase(normalize(R + vec3(0.0, 0.22, 0.0)));
   vec4 cl = sampleClouds(R);
   sky = sky * (1.0 - cl.a) + cl.rgb;
   vec3 lightIn = uSunColor * 0.30 + uAmbSky * 0.68;
-  vec3 bed = mix(vec3(0.03, 0.16, 0.19), vec3(0.11, 0.32, 0.26), smoothstep(0.0, 0.88, r)) * lightIn;
-  float fres = 0.08 + 0.92 * pow(1.0 - saturate(dot(N, V)), 4.5);
-  vec3 col = mix(bed, sky, clamp(fres * 1.06 + 0.14, 0.0, 0.90));
+
+  // Varied shallow rim pebbles transitioning to serene deep emerald-teal center
+  vec4 pn = ntex((vWorld.xz + N.xz * 0.8) * 1.8);
+  vec4 pn2 = ntex((vWorld.xz + N.xz * 0.8) * 0.65 + 4.3);
+  vec3 rimStone = mix(vec3(0.20, 0.24, 0.23), vec3(0.42, 0.37, 0.28), pn.r) * (0.72 + 0.45 * pn2.g);
+  vec3 bedBase = mix(vec3(0.025, 0.14, 0.17), rimStone * 0.85, smoothstep(0.55, 0.94, r));
+  float caustFade = (1.0 - smoothstep(220.0, 440.0, dist)) * smoothstep(1.0, 0.65, r);
+  float caust = caustFade > 0.005 ? skyVoronoiCaustic(vWorld.xz * 0.22 + N.xz * 1.0, uTime * 0.85) * caustFade : 0.0;
+  vec3 bed = bedBase * lightIn + mix(bedBase * 2.1, vec3(0.46, 0.96, 0.88), 0.52) * uSunColor * caust * 1.15;
+
+  float fres = 0.06 + 0.94 * pow(1.0 - saturate(dot(N, V)), 4.6);
+  vec3 col = mix(bed, sky, clamp(fres * 1.04 + 0.10, 0.0, 0.90));
   vec3 H = normalize(uSunDir + V);
-  col += uSunColor * pow(saturate(dot(N, H)), 380.0) * 1.9;
-  // aerated white foam rushing toward southern spillway (+z)
-  float froth = smoothstep(0.60, 0.95, vLocal.y) * smoothstep(0.45, 0.15, abs(vLocal.x));
-  float streak = ntex(vec2(vWorld.x * 1.6, vWorld.z * 0.9 - uTime * 10.0)).r;
-  col = mix(col, vec3(0.92, 0.96, 1.0) * lightIn, froth * smoothstep(0.35, 0.78, streak) * 0.78);
-  float alpha = smoothstep(1.0, 0.82, r);
+  float ndh = saturate(dot(N, H));
+  vec2 pUv1 = vWorld.xz * 0.06 + fract(-fd * 0.028 * uTime);
+  vec2 pUv2 = mat2( 0.866, -0.500, 0.500,  0.866) * (vWorld.xz * 0.09) + fract(vec2(-0.020,  0.025) * uTime) + 0.37;
+  vec2 pUv3 = mat2( 0.707,  0.707, -0.707, 0.707) * (vWorld.xz * 0.13) + fract(vec2( 0.016,  0.022) * uTime) + 0.71;
+  float p1 = smoothstep(0.32, 0.72, texture(uRipple, pUv1).b);
+  float p2 = smoothstep(0.32, 0.72, texture(uRipple, pUv2).a);
+  float p3 = smoothstep(0.32, 0.72, texture(uRipple, pUv3).b);
+  float pGlint = smoothstep(0.24, 0.58, p1 * p2 * p3) * mix(0.20, 1.0, pow(ndh, 3.5)) * (1.0 - smoothstep(220.0, 560.0, dist));
+  col += uSunColor * (pow(ndh, 380.0) * 1.6 + pGlint * 2.1);
+
+  // Subtle converging currents + aerated white-jade froth rushing into the waterfall spillway
+  float flowCoordA = dot(vWorld.xz, perp) * 0.55;
+  float alongW = dot(vWorld.xz, fd);
+  float cur = ntex(vec2(flowCoordA, alongW * 0.10 - mod(uTime * 1.6, 256.0))).r * 0.62
+            + ntex(vec2(flowCoordA * 2.1 + 3.7, alongW * 0.18 - mod(uTime * 2.6, 256.0))).g * 0.38;
+  float exitPull = smoothstep(-0.2, 0.9, along) * smoothstep(0.75, 0.10, across) * uHasFall;
+  col += vec3(0.42, 0.80, 0.78) * lightIn * smoothstep(0.54, 0.84, cur) * exitPull * 0.45;
+  float froth = smoothstep(0.42, 0.96, along) * smoothstep(0.55, 0.14, across) * uHasFall;
+  col = mix(col, vec3(0.92, 0.96, 1.0) * lightIn, froth * smoothstep(0.38, 0.78, cur) * 0.82);
+
+  float alpha = smoothstep(1.0, 0.80, r);
+  gl_FragColor = vec4(applyAtmosphere(col, vWorld), alpha);
+}
+`;
+
+// Flowing spillway stream linking every sky lake to its waterfall brink
+const SKY_STREAM_VERT = /* glsl */`
+precision highp float;
+attribute vec4 aFlow;   // across (-1..1), arc length, t (0 lake .. 1 brink), hw
+attribute vec2 aDir;
+varying vec3 vWorld;
+varying vec4 vFlow;
+varying vec2 vDir;
+void main() {
+  vFlow = aFlow; vDir = aDir;
+  vWorld = position;
+  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+}
+`;
+
+const SKY_STREAM_FRAG = /* glsl */`
+precision highp float;
+varying vec3 vWorld;
+varying vec4 vFlow;
+varying vec2 vDir;
+uniform float uTime;
+uniform sampler2D uRipple;
+${NOISE}
+${NOISE_TEX}
+${ATMOSPHERE}
+${CLOUD_LOOKUP}
+void main() {
+  float u = vFlow.x, s = vFlow.y, tBrink = vFlow.z, hw = vFlow.w;
+  vec2 f = vec2(u * hw, s);
+  vec3 V = normalize(uCamPos - vWorld);
+  float dist = distance(vWorld, uCamPos);
+  float speed = 3.2 + 7.5 * tBrink;
+  vec2 r1 = texture(uRipple, f / vec2(14.0, 38.0) + vec2(0.0, -mod(uTime * speed, 38.0) / 38.0)).xy - 0.5;
+  vec2 r2 = texture(uRipple, f / vec2(7.5, 20.0) + vec2(0.37, -mod(uTime * speed * 1.4, 20.0) / 20.0)).xy - 0.5;
+  vec2 rip = (r1 * 0.72 + r2 * 0.42 / (1.0 + dist * 0.006));
+  vec2 across = vec2(-vDir.y, vDir.x);
+  vec2 nxz = (across * rip.x + vDir * rip.y) * (0.28 + 0.85 * tBrink);
+  vec3 N = normalize(vec3(nxz.x, 1.0, nxz.y));
+  vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02; R = normalize(R);
+  vec3 sky = skyBase(R);
+  vec4 cl = sampleClouds(R);
+  sky = sky * (1.0 - cl.a) + cl.rgb;
+  vec3 lightIn = uSunColor * 0.30 + uAmbSky * 0.70;
+  vec3 body = mix(vec3(0.06, 0.30, 0.28), vec3(0.14, 0.48, 0.44), tBrink) * lightIn;
+  float fres = 0.04 + 0.96 * pow(1.0 - saturate(dot(N, V)), 4.6);
+  vec3 col = mix(body, sky, clamp(fres * 0.82 + 0.08, 0.0, 0.85));
+  vec3 H = normalize(uSunDir + V);
+  col += uSunColor * pow(saturate(dot(N, H)), 240.0) * 1.8;
+
+  // Rushing elongated current threads accelerating into aerated whitewater at the brink
+  float c1 = ntex(vec2(f.x * 0.58, (f.y + abs(u) * 2.0) * 0.11 - mod(uTime * speed * 1.25, 256.0))).r;
+  float c2 = ntex(vec2(f.x * 1.35 + 3.1, f.y * 0.24 - mod(uTime * speed * 1.85, 256.0))).g;
+  float cur = c1 * 0.62 + c2 * 0.38;
+  float froth = smoothstep(0.62 - 0.30 * tBrink, 0.86 - 0.22 * tBrink, cur) * (0.35 + 0.65 * tBrink);
+  col = mix(col, vec3(0.92, 0.96, 1.0) * lightIn, saturate(froth * 0.88));
+  float alpha = smoothstep(1.0, 0.58, abs(u) + (c1 - 0.5) * 0.20) * smoothstep(0.0, 0.16, tBrink) * 0.94;
   gl_FragColor = vec4(applyAtmosphere(col, vWorld), alpha);
 }
 `;
@@ -941,7 +1024,7 @@ ${ATMOSPHERE}
 void main() {
   float u = vFall.x, t = vFall.y, k = clamp(vFall.z, 0.0, 1.0), seed = vFall.w;
   float a = (t - uTime) * 0.62;
-  float strands = ntex(vec2((u + seed) * 52.0, a * 256.0 * 0.095)).r * 0.55 + ntex(vec2((u + seed) * 130.0 + 7.0, a * 256.0 * 0.19)).g * 0.45;
+  float strands = ntex(vec2((u + seed) * 26.0, a * 256.0 * 0.068)).r * 0.55 + ntex(vec2((u + seed) * 62.0 + 7.0, a * 256.0 * 0.135)).g * 0.45;
   float clumps = ntex(vec2((u + seed) * 16.0 + 3.0, a * 256.0 * 0.04)).b;
   float body = mix(0.98, 0.72, smoothstep(0.06, 0.82, k));
   float cut = mix(-0.08, 0.36, smoothstep(0.0, 0.9, k)) - (clumps - 0.5) * 0.34;

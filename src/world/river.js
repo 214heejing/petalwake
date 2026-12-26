@@ -9,7 +9,7 @@ import { SKY_UNIFORMS, CLOUD_LOOKUP } from './sky.js';
 import { makeWaveNormalTexture } from './water.js';
 
 const STEP = 2.2;         // metres between ribbon rows (tuned for 10 km world)
-const DEPTH = 0.75;       // water depth over the middle of the channel
+const DEPTH = 1.35;       // deeper water column over the middle of the channel
 const SPR_PUFF = 2;
 
 export class River {
@@ -104,18 +104,33 @@ export class River {
       this.pools.push({ x: px, y: poolY, z: pz, r: pr * 1.08, mesh: pm });
     }
 
-    // ---- sample bed elevations from startIdx forward; only stop at a true sheer cliff brink or sea entry
-    const beds = new Float32Array(rows.length - startIdx);
-    for (let i = startIdx; i < rows.length; i++) beds[i - startIdx] = terrain.heightAt(rows[i].x, rows[i].z);
+    // ---- sample bed and bank elevations from startIdx forward; only stop at a cliff brink or past submerged beach
+    const count = rows.length - startIdx;
+    const beds = new Float32Array(count);
+    const bankMax = new Float32Array(count);
+    const bankMin = new Float32Array(count);
+    for (let k = 0; k < count; k++) {
+      const rw = rows[startIdx + k];
+      beds[k] = terrain.heightAt(rw.x, rw.z);
+      const bOff = rw.hw * 1.15;
+      const bL = terrain.heightAt(rw.x - rw.tz * bOff, rw.z + rw.tx * bOff);
+      const bR = terrain.heightAt(rw.x + rw.tz * bOff, rw.z - rw.tx * bOff);
+      bankMax[k] = Math.max(bL, bR);
+      bankMin[k] = Math.min(bL, bR);
+    }
 
-    let end = beds.length, hitBrink = false;
-    for (let k = 0; k < beds.length; k++) {
-      if (k > 4 && beds[k] < -1.8) { end = k; break; }
-      if (def.cliffFall && k > beds.length * 0.45 && beds[k] > 18.0) {
+    let end = count, hitBrink = false;
+    for (let k = 0; k < count; k++) {
+      if (def.cliffFall && k > count * 0.45 && beds[k] > 18.0) {
         const drop1 = k > 0 ? beds[k - 1] - beds[k] : 0;
-        const k4 = Math.min(beds.length - 1, k + 4);
+        const k4 = Math.min(count - 1, k + 4);
         const drop4 = k4 > k ? beds[k] - beds[k4] : 0;
         if (drop1 > 5.5 || drop4 > 16.0) { end = k; hitBrink = true; break; }
+      }
+      // For estuaries, keep extending past sandy banks into the shallow sea (+12 rows ~26 m)
+      if (!def.cliffFall && k > 6 && bankMax[k] < -0.35) {
+        end = Math.min(count, k + 12);
+        break;
       }
     }
 
@@ -123,29 +138,65 @@ export class River {
     const n = R.length;
     if (n < 2) return;
 
-    // Initialize heights strictly above the bed so NO snowmelt creek or river is ever buried underground
-    for (let i = 0; i < n; i++) R[i].y = Math.max(beds[i] + DEPTH, 0.12);
-    if (poolY !== null) R[0].y = Math.max(poolY, beds[0] + 0.55);
+    // Smooth, strictly non-increasing elevation tapering flush to sea level at beach estuaries
+    const raw = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      if (!hitBrink && bankMax[i] <= 0.1) {
+        raw[i] = 0.15;
+        continue;
+      }
+      const seaT = hitBrink ? 1.0 : THREE.MathUtils.smoothstep(bankMax[i], 0.2, 5.0);
+      let targetY = beds[i] + DEPTH * (0.28 + 0.72 * seaT);
+      if (!hitBrink && bankMin[i] < 4.0 && bankMin[i] > 0.2) {
+        targetY = Math.min(targetY, Math.max(beds[i] + 0.35, bankMin[i] - 0.12));
+      }
+      raw[i] = Math.max(targetY, 0.15);
+    }
+    const env = new Float32Array(n);
+    env[n - 1] = raw[n - 1];
+    for (let i = n - 2; i >= 0; i--) env[i] = Math.max(raw[i], env[i + 1]);
+    for (let i = 0; i < n; i++) R[i].y = env[i];
+
+    if (poolY !== null) {
+      poolY = Math.max(R[0].y, poolY);
+      const poolObj = this.pools[this.pools.length - 1];
+      poolObj.y = poolY;
+      poolObj.mesh.position.y = poolY;
+      R[0].y = poolY;
+      const blendN = Math.min(5, n);
+      for (let i = 1; i < blendN; i++) {
+        const t = i / blendN;
+        const target = poolY * (1 - t) + R[i].y * t;
+        R[i].y = Math.min(Math.max(target, beds[i] + 0.65), R[i - 1].y);
+      }
+    }
 
     for (let pass = 0; pass < 4; pass++) {
       for (let i = 1; i < n - 1; i++) {
+        const seaT = hitBrink ? 1.0 : THREE.MathUtils.smoothstep(bankMax[i], 0.2, 5.0);
         const localSlope = Math.abs(beds[Math.min(n - 1, i + 2)] - beds[Math.max(0, i - 2)]) / (4.0 * STEP);
-        const minClear = localSlope > 0.18 ? 0.72 : 0.46;
+        const minClear = (localSlope > 0.18 ? 0.90 : 0.45) * (0.25 + 0.75 * seaT);
         const smoothed = (R[i - 1].y + R[i].y * 2 + R[i + 1].y) * 0.25;
-        R[i].y = Math.max(beds[i] + minClear, smoothed, 0.10);
+        R[i].y = Math.max(beds[i] + minClear, smoothed, 0.15);
       }
+      // Enforce strict forward non-increasing elevation after every smoothing pass
+      for (let i = 1; i < n; i++) R[i].y = Math.min(R[i].y, R[i - 1].y);
     }
     for (let i = 0; i < n; i++) {
       const a = R[Math.max(i - 2, 0)], b = R[Math.min(i + 2, n - 1)];
       R[i].slope = Math.max(0, (a.y - b.y) / Math.max(b.s - a.s, 1e-3));
     }
 
-    // ---- ribbon mesh (nestled cleanly inside the carved wet-pebble channel)
+    // ---- ribbon mesh (nestled inside carved channel, gently flaring at beach estuary mouths)
     const AC = 5;
     const widthMul = def.kind === 'snowmelt' ? 1.18 : 1.12;
     const pos = new Float32Array(n * AC * 3), flow = new Float32Array(n * AC * 4), dir = new Float32Array(n * AC * 2);
     for (let i = 0; i < n; i++) {
-      const r = R[i], w = r.hw * widthMul;
+      const r = R[i];
+      let w = r.hw * widthMul;
+      if (!hitBrink && bankMax[i] < 2.2) {
+        w *= 1.0 + 0.55 * (1.0 - THREE.MathUtils.clamp(bankMax[i] / 2.2, 0, 1));
+      }
       for (let j = 0; j < AC; j++) {
         const u = (j / (AC - 1)) * 2 - 1, k = i * AC + j;
         pos[k * 3] = r.x - r.tz * u * w; pos[k * 3 + 1] = r.y; pos[k * 3 + 2] = r.z + r.tx * u * w;
@@ -290,6 +341,134 @@ export class River {
 }
 
 // =========================================================================================
+const VORONOI_CAUSTICS = /* glsl */`
+float voronoiCaustic(vec2 p, float t){
+  vec2 n = floor(p), f = fract(p);
+  float d1 = 8.0, d2 = 8.0;
+  for (int j = -1; j <= 1; j++){
+    for (int i = -1; i <= 1; i++){
+      vec2 g = vec2(float(i), float(j));
+      vec2 h = hash22(n + g);
+      vec2 o = 0.5 + 0.44 * sin(t + 6.2831853 * h);
+      vec2 r = g + o - f;
+      float d = dot(r, r);
+      if (d < d1){ d2 = d1; d1 = d; }
+      else if (d < d2){ d2 = d; }
+    }
+  }
+  float edge = sqrt(d2) - sqrt(d1);
+  return pow(saturate(1.0 - edge * 2.3), 4.0);
+}
+`;
+
+const PEBBLE_BED = /* glsl */`
+vec3 pebblePalette(float r){
+  // Realistic varied river stones: warm ochre, cool slate, pale quartz, mossy green, dark basalt
+  if (r < 0.22) return vec3(0.45, 0.35, 0.24);
+  if (r < 0.44) return vec3(0.18, 0.24, 0.27);
+  if (r < 0.64) return vec3(0.55, 0.52, 0.45);
+  if (r < 0.82) return vec3(0.16, 0.25, 0.15);
+  return vec3(0.09, 0.10, 0.12);
+}
+
+vec3 pebbleLayer(vec2 p, float scale){
+  vec2 q = p * scale;
+  vec2 n = floor(q), f = fract(q);
+  float d1 = 8.0, d2 = 8.0;
+  vec2 id = vec2(0.0);
+  for (int j = -1; j <= 1; j++){
+    for (int i = -1; i <= 1; i++){
+      vec2 g = vec2(float(i), float(j));
+      vec2 h = hash22(n + g);
+      vec2 o = 0.18 + 0.64 * h;
+      vec2 r = g + o - f;
+      float d = dot(r, r);
+      if (d < d1){ d2 = d1; d1 = d; id = n + g; }
+      else if (d < d2){ d2 = d; }
+    }
+  }
+  float r1 = sqrt(d1), r2 = sqrt(d2);
+  float edge = r2 - r1;
+  float h1 = hash12(id + 3.7);
+  float h2 = hash12(id * 1.7 + 11.3);
+  vec3 stoneCol = pebblePalette(h1) * (0.78 + 0.42 * h2);
+  float dome = saturate(1.0 - r1 * 1.35);
+  float crevice = smoothstep(0.02, 0.18, edge);
+  vec3 gravel = vec3(0.14, 0.13, 0.11);
+  vec3 col = mix(gravel, stoneCol * (0.68 + 0.44 * dome), crevice);
+  return col * (0.45 + 0.55 * crevice);
+}
+
+vec3 pebbleBed(vec2 p, float camD){
+  // Smooth far gravel average avoids aliasing/shimmer from altitude
+  vec4 nz = ntex(p * 3.0);
+  vec4 nz2 = ntex(p * 0.9 + 5.7);
+  vec3 farCol = mix(vec3(0.14, 0.16, 0.15), vec3(0.36, 0.31, 0.25), nz.r)
+              * mix(vec3(0.75, 0.85, 0.88), vec3(1.12, 1.04, 0.92), nz2.g)
+              * (0.68 + 0.52 * nz.g);
+  float nearW = 1.0 - smoothstep(140.0, 260.0, camD);
+  if (nearW <= 0.005) return farCol;
+  vec3 cobble = pebbleLayer(p, 1.9);
+  vec3 gravel = pebbleLayer(p + 3.17, 4.4);
+  vec3 detail = mix(cobble, gravel, 0.28 + 0.22 * nz2.r) * (0.86 + 0.28 * nz.b);
+  return mix(farCol, detail, nearW);
+}
+`;
+
+const TIERED_FLOW = /* glsl */`
+const float FLOW_BASE = 1.0;
+const float FLOW_RATIO = 1.55;
+const float FLOW_INV_LOG = 2.2817769; // 1.0 / log(1.55)
+const float FLOW_MAX_TIER = 8.0;      // 9 discrete tiers: 0..8
+
+// Returns vec3(t0, t1, blend) for discrete speed-tier crossfading (prevents uTime * grad(speed) tearing)
+vec3 flowTier(float speed){
+  float tf = clamp(log(max(speed, FLOW_BASE) / FLOW_BASE) * FLOW_INV_LOG, 0.0, FLOW_MAX_TIER);
+  float t0 = floor(tf);
+  float t1 = min(t0 + 1.0, FLOW_MAX_TIER);
+  return vec3(t0, t1, smoothstep(0.0, 1.0, fract(tf)));
+}
+
+vec2 tieredRippleSlope(sampler2D tex, vec2 f, vec2 scale, float rateMul, float phaseX, vec3 tr, float time){
+  float v0 = FLOW_BASE * pow(FLOW_RATIO, tr.x) * rateMul;
+  float v1 = FLOW_BASE * pow(FLOW_RATIO, tr.y) * rateMul;
+  vec2 uv0 = f / scale + vec2(phaseX + tr.x * 0.37, -mod(time * v0, scale.y) / scale.y);
+  vec2 uv1 = f / scale + vec2(phaseX + tr.y * 0.37 + 0.19, -mod(time * v1, scale.y) / scale.y);
+  vec2 s0 = texture(tex, uv0).xy - 0.5;
+  vec2 s1 = texture(tex, uv1).xy - 0.5;
+  // Variance-preserving crossfade keeps ripple crispness constant across tier boundaries
+  float vp = inversesqrt(tr.z * tr.z + (1.0 - tr.z) * (1.0 - tr.z));
+  return mix(s0, s1, tr.z) * vp;
+}
+
+float tieredStreak(vec2 f, float chevron, vec3 tr, float time){
+  float v0 = FLOW_BASE * pow(FLOW_RATIO, tr.x);
+  float v1 = FLOW_BASE * pow(FLOW_RATIO, tr.y);
+  float a0 = ntex(vec2(f.x * 1.25 + tr.x * 19.3, (f.y + chevron) * 0.20 - mod(time * v0 * 0.95, 256.0))).b;
+  float b0 = ntex(vec2(f.x * 2.6 + 1.3 + tr.x * 31.7, f.y * 0.48 - mod(time * v0 * 1.75, 256.0)) + 0.4).a;
+  float a1 = ntex(vec2(f.x * 1.25 + tr.y * 19.3, (f.y + chevron) * 0.20 - mod(time * v1 * 0.95, 256.0))).b;
+  float b1 = ntex(vec2(f.x * 2.6 + 1.3 + tr.y * 31.7, f.y * 0.48 - mod(time * v1 * 1.75, 256.0)) + 0.4).a;
+  float st0 = a0 * 0.62 + b0 * 0.38;
+  float st1 = a1 * 0.62 + b1 * 0.38;
+  float vp = mix(1.0, inversesqrt(tr.z * tr.z + (1.0 - tr.z) * (1.0 - tr.z)), 0.65);
+  return saturate(0.5 + (mix(st0, st1, tr.z) - 0.5) * vp);
+}
+
+// Broad longitudinal flow ribbons so gentle AND steep rivers unmistakably rush downstream
+float tieredFlowCurrent(vec2 f, float chevron, vec3 tr, float time){
+  float v0 = FLOW_BASE * pow(FLOW_RATIO, tr.x);
+  float v1 = FLOW_BASE * pow(FLOW_RATIO, tr.y);
+  float c0a = ntex(vec2(f.x * 0.52 + tr.x * 11.3, (f.y + chevron) * 0.085 - mod(time * v0 * 1.85, 256.0))).r;
+  float c0b = ntex(vec2(f.x * 1.15 + 3.7 + tr.x * 23.1, f.y * 0.17 - mod(time * v0 * 2.60, 256.0))).g;
+  float c1a = ntex(vec2(f.x * 0.52 + tr.y * 11.3, (f.y + chevron) * 0.085 - mod(time * v1 * 1.85, 256.0))).r;
+  float c1b = ntex(vec2(f.x * 1.15 + 3.7 + tr.y * 23.1, f.y * 0.17 - mod(time * v1 * 2.60, 256.0))).g;
+  float f0 = c0a * 0.64 + c0b * 0.36;
+  float f1 = c1a * 0.64 + c1b * 0.36;
+  float vp = mix(1.0, inversesqrt(tr.z * tr.z + (1.0 - tr.z) * (1.0 - tr.z)), 0.60);
+  return saturate(0.5 + (mix(f0, f1, tr.z) - 0.5) * vp);
+}
+`;
+
 const RIVER_VERT = /* glsl */`
 precision highp float;
 attribute vec4 aFlow;   // across (-1..1), arc length, slope, half width
@@ -302,9 +481,10 @@ void main(){
   vFlow = aFlow; vDir = aDir;
   vec3 p = position;
   float camD = distance(p, uCamPos);
-  // Subtle lift only enough to avoid z-fighting on steep slopes & distant mip levels (never hover like tape)
-  p.y += clamp((camD - 180.0) * 0.0025, 0.0, 2.2) + 0.12 * smoothstep(0.08, 0.38, aFlow.z);
-  p.xz -= vec2(-aDir.y, aDir.x) * aFlow.x * aFlow.w * 0.12 * smoothstep(200.0, 700.0, camD);
+  // Subtle lift only inland so sea-level estuaries stay flush with the ocean surface
+  float inlandLift = smoothstep(0.6, 3.5, position.y);
+  p.y += (clamp((camD - 180.0) * 0.0025, 0.0, 2.2) + 0.12 * smoothstep(0.08, 0.38, aFlow.z)) * inlandLift;
+  p.xz -= vec2(-aDir.y, aDir.x) * aFlow.x * aFlow.w * 0.12 * smoothstep(200.0, 700.0, camD) * inlandLift;
   vWorld = p;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }
@@ -326,6 +506,9 @@ ${CLOUD_SHADOW}
 ${CLOUD_LOOKUP}
 ${TERRAIN_LOOKUP}
 ${SHADOW}
+${VORONOI_CAUSTICS}
+${PEBBLE_BED}
+${TIERED_FLOW}
 void main(){
   vec3 P = vWorld;
   float bed = terrainH(P.xz);
@@ -335,47 +518,71 @@ void main(){
   depth = max(depth, 0.0);
   float u = vFlow.x, s = vFlow.y, slope = vFlow.z, w = vFlow.w;
   vec3 V = normalize(uCamPos - P);
-  // Natural directional flow for alpine snowmelt brooks & gentle valley streams
-  float speed = (2.2 + 12.0 * slope) * (1.0 - 0.35 * u * u);
+  // Natural directional flow for alpine snowmelt brooks & gentle valley streams (broad, elongated ripples)
+  float speed = (2.6 + 12.0 * slope) * (1.0 - 0.35 * u * u);
   vec2 f = vec2(u * w, s);
-  vec4 r1 = texture(uRipple, f / vec2(5.6, 10.5) + vec2(0.0, -uTime * speed / 10.5));
-  vec4 r2 = texture(uRipple, f / vec2(2.4, 4.2) + vec2(0.37, -uTime * speed * 1.4 / 4.2));
-  vec2 rip = (r1.xy - 0.5) * 0.72 + (r2.xy - 0.5) * 0.58;
+  float chevron = abs(u) * 2.4;
+  vec3 tr = flowTier(speed);
+  float fineFade = 1.0 / (1.0 + camD * 0.006);
+  vec2 rip = tieredRippleSlope(uRipple, f, vec2(18.0, 52.0), 1.15, 0.0, tr, uTime) * 0.78
+           + tieredRippleSlope(uRipple, f, vec2(9.5, 28.0), 1.65, 0.37, tr, uTime) * (0.42 * fineFade);
+  float cur = tieredFlowCurrent(f, chevron, tr, uTime);
   vec2 across = vec2(-vDir.y, vDir.x);
-  vec2 nxz = (across * rip.x + vDir * rip.y) * (0.28 + 1.45 * slope);
+  vec2 nxz = (across * (rip.x + (cur - 0.5) * 0.28) + vDir * rip.y) * (0.19 + 0.95 * slope);
   vec3 N = normalize(vec3(nxz.x, 1.0, nxz.y));
 
   vec4 light = texture(uLightTex, worldUV(P.xz));
+  float off = shoreDist(light.b);
   float sun = light.r * cloudShadow(P.xz, uTime) * riderShadow(P);
   vec4 nz = ntex((P.xz + N.xz * 0.6) * 3.0);
-  // Dark wet pebble riverbed matches terrain.js bankW so the river melts into its carved channel
-  vec3 bedCol = mix(vec3(0.09, 0.12, 0.11), vec3(0.22, 0.24, 0.21), nz.r) * (0.65 + 0.55 * nz.g);
-  vec3 absorb = exp(-max(depth, 0.0) * vec3(1.85, 0.78, 0.82));
+  // Varied multi-colored wet river pebbles transitioning smoothly to golden beach sand near coast
+  vec3 bedCol = pebbleBed(P.xz + N.xz * (0.45 + 0.35 * min(depth, 1.8)), camD) * 0.85;
+  float beachSand = smoothstep(3.2, 0.3, P.y) * (1.0 - smoothstep(0.25, 0.65, light.a));
+  bedCol = mix(bedCol, vec3(0.46, 0.40, 0.28) * (0.85 + 0.30 * nz.g), beachSand * 0.72);
+  vec3 absorb = exp(-depth * vec3(1.12, 0.42, 0.45));
+  float caustFade = (1.0 - smoothstep(220.0, 420.0, camD)) * smoothstep(0.04, 0.25, depth) * exp(-depth * 0.40) * sun;
+  float caust = caustFade > 0.005 ? voronoiCaustic(vec2(f.x * 0.24, f.y * 0.20 - uTime * 1.15) + N.xz * 0.9, uTime * 1.05) * caustFade : 0.0;
   vec3 lightIn = uSunColor * 0.30 * (0.25 + 0.75 * sun) + uAmbSky * 0.58;
-  vec3 body = bedCol * absorb * lightIn + vec3(0.020, 0.105, 0.115) * (1.0 - absorb.g) * lightIn;
-  float F = 0.04 + 0.96 * pow(1.0 - saturate(dot(N, V)), 4.6);
+  vec3 bedLit = bedCol * lightIn + mix(bedCol * 2.4, vec3(0.52, 0.96, 0.88), 0.48) * uSunColor * caust * 1.15;
+  vec3 waterScatter = mix(vec3(0.042, 0.28, 0.26), vec3(0.010, 0.085, 0.13), smoothstep(0.4, 2.6, depth));
+  vec3 body = bedLit * absorb + waterScatter * (1.0 - absorb * 0.88) * lightIn;
+  float F = 0.03 + 0.97 * pow(1.0 - saturate(dot(N, V)), 4.8);
   vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02; R = normalize(R);
   vec3 sky = skyBase(R);
   vec4 cl = sampleClouds(R);
   sky = sky * (1.0 - cl.a) + cl.rgb;
-  // Soften sky reflection only by baked ambient occlusion (no artificial dark olive border!)
   sky *= mix(0.76, 1.0, light.g);
   vec3 H = normalize(uSunDir + V);
-  float spec = pow(saturate(dot(N, H)), 300.0) * 20.0 * sun;
+  float ndh = saturate(dot(N, H));
+  float spec = pow(ndh, 300.0) * 16.0 * sun;
   float farK = smoothstep(260.0, 950.0, camD);
-  vec3 col = mix(body, sky, clamp(F * mix(0.95, 0.82, farK) + 0.08, 0.0, 0.92)) + uSunColor * spec * 0.36 * (1.0 - farK * 0.65);
+  // Broad liquid sun-glint ribbons drifting downstream (remapped before multiplying)
+  vec2 gUv1 = f * vec2(0.08, 0.045) + fract(vec2( 0.04, -0.22) * uTime);
+  vec2 gUv2 = mat2( 0.866, -0.500, 0.500,  0.866) * (f * 0.11) + fract(vec2(-0.07, -0.18) * uTime) + 0.37;
+  vec2 gUv3 = mat2( 0.707,  0.707, -0.707, 0.707) * (f * 0.15) + fract(vec2( 0.09, -0.27) * uTime) + 0.71;
+  float g1 = smoothstep(0.32, 0.72, texture(uRipple, gUv1).b);
+  float g2 = smoothstep(0.32, 0.72, texture(uRipple, gUv2).a);
+  float g3 = smoothstep(0.32, 0.72, texture(uRipple, gUv3).b);
+  float glint = smoothstep(0.24, 0.58, g1 * g2 * g3) * mix(0.22, 1.0, pow(ndh, 3.0)) * sun * (1.0 - farK * 0.70);
+  vec3 col = mix(body, sky, clamp(F * mix(0.92, 0.78, farK) + 0.04, 0.0, 0.88))
+           + uSunColor * (spec * 0.34 * (1.0 - farK * 0.65) + glint * 2.2);
 
-  // Broken moving current strands & aerated whitewater ONLY where the stream actually rushes steeply
-  float chevron = abs(u) * 2.2;
-  float streak1 = ntex(vec2(f.x * 2.9, (f.y + chevron) * 0.55 - uTime * speed * 0.65)).b;
-  float streak2 = ntex(vec2(f.x * 6.0 + 1.3, f.y * 1.55 - uTime * speed * 1.48) + 0.4).a;
-  float streak = streak1 * 0.58 + streak2 * 0.42;
-  float rapids = smoothstep(0.09, 0.34, slope);
-  float foam = smoothstep(0.78 - 0.30 * rapids, 0.93 - 0.24 * rapids, streak) * (0.22 + 0.78 * rapids);
+  // Clear downstream current sheen + elongated translucent flow threads (visible even on gentle slopes)
+  float rapids = smoothstep(0.07, 0.30, slope);
+  float currentSheen = smoothstep(0.50, 0.84, cur) * (1.0 - abs(u) * 0.7) * (0.22 + 0.35 * rapids) * smoothstep(0.08, 0.35, depth);
+  col += vec3(0.42, 0.78, 0.76) * lightIn * currentSheen * 0.55;
+  float streak = tieredStreak(f, chevron, tr, uTime);
+  float flowDepthMask = smoothstep(0.05, 0.24, depth);
+  float flowThreads = smoothstep(0.68, 0.88, cur) * (0.28 + 0.55 * rapids) * smoothstep(0.08, 0.35, depth);
+  float foam = smoothstep(0.76 - 0.30 * rapids, 0.92 - 0.24 * rapids, streak) * (0.26 + 0.74 * rapids) * mix(flowDepthMask, 1.0, rapids);
+  foam = max(foam, flowThreads);
   float bankFoam = smoothstep(0.22, 0.02, depth) * smoothstep(0.62, 0.82, streak) * (0.25 + 0.55 * rapids) * step(camD, 220.0);
   foam = max(foam, bankFoam);
-  // Soft translucent sheen along shallow edges instead of opaque white tape
-  foam *= smoothstep(1.0, 0.55, abs(u));
+  // Subtle estuarine mixing sheen where freshwater river meets beach surf
+  float estuaryAlpha = 1.0 - smoothstep(-3.0, 24.0, off);
+  float estMix = smoothstep(-6.0, 2.0, off) * (1.0 - smoothstep(2.0, 14.0, off)) * smoothstep(0.56, 0.80, cur);
+  foam = max(foam, estMix * 0.32) * estuaryAlpha;
+  foam *= smoothstep(1.0, 0.50, abs(u));
   vec2 wuv = (P.xz - uWake.xy) * uWake.z + 0.5;
   if (wuv.x > 0.0 && wuv.x < 1.0 && wuv.y > 0.0 && wuv.y < 1.0){
     vec4 wk = texture(uWakeTex, wuv);
@@ -386,11 +593,10 @@ void main(){
   vec3 foamCol = vec3(0.92, 0.96, 0.99) * (uSunColor * 0.30 * (0.28 + 0.72 * sun) + uAmbSky * 0.64);
   col = mix(col, foamCol, saturate(foam * 0.85));
   col = applyAtmosphere(col, P);
-  // Soft cross-stream bank feathering + smooth sea-estuary blend so every river melts into its surroundings!
+  // Soft cross-stream bank feathering + seamless shoreDist estuary dissolve into the ocean
   float edgeNoise = (nz.r - 0.5) * 0.22;
-  float edgeAlpha = smoothstep(1.0, 0.58, abs(u) + edgeNoise);
-  float estuaryAlpha = smoothstep(-1.1, 0.45, bed);
-  float shoreAlpha = camD < 180.0 ? smoothstep(-0.18, 0.36, P.y - bed) : smoothstep(-0.45, 0.15, P.y - bed);
+  float edgeAlpha = smoothstep(1.0, 0.56, abs(u) + edgeNoise);
+  float shoreAlpha = off > -15.0 ? 1.0 : (camD < 180.0 ? smoothstep(-0.18, 0.36, P.y - bed) : smoothstep(-0.45, 0.15, P.y - bed));
   float waterAlpha = edgeAlpha * estuaryAlpha * shoreAlpha * mix(0.92, 0.78, smoothstep(0.45, 0.95, abs(u)));
   gl_FragColor = vec4(col, saturate(waterAlpha));
 }
@@ -419,15 +625,17 @@ ${CLOUD_SHADOW}
 ${CLOUD_LOOKUP}
 ${TERRAIN_LOOKUP}
 ${SHADOW}
+${VORONOI_CAUSTICS}
+${PEBBLE_BED}
 void main(){
   vec3 P = vWorld;
   float depth = P.y - terrainH(P.xz);
   if (depth <= 0.0) discard;
   vec3 V = normalize(uCamPos - P);
   float dist = distance(P, uCamPos);
-  vec2 r1 = texture(uRipple, P.xz / 14.0 + vec2(uTime * 0.018, -uTime * 0.012)).xy - 0.5;
-  vec2 r2 = texture(uRipple, P.xz.yx / 5.2 + vec2(-uTime * 0.025, uTime * 0.021)).xy - 0.5;
-  vec2 rip = (r1 + r2 * 0.6) * 0.06 * smoothstep(0.0, 0.6, depth) / (1.0 + dist * 0.008);
+  vec2 r1 = texture(uRipple, P.xz / 42.0 + vec2(uTime * 0.014, -uTime * 0.009)).xy - 0.5;
+  vec2 r2 = texture(uRipple, P.xz.yx / 19.0 + vec2(-uTime * 0.019, uTime * 0.016)).xy - 0.5;
+  vec2 rip = (r1 + r2 * 0.5) * 0.06 * smoothstep(0.0, 0.6, depth) / (1.0 + dist * 0.008);
   vec3 N = normalize(vec3(rip.x, 1.0, rip.y));
   vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02; R = normalize(R);
   vec3 sky = skyBase(normalize(R + vec3(0.0, 0.22, 0.0)));
@@ -436,11 +644,23 @@ void main(){
   vec4 light = texture(uLightTex, worldUV(P.xz));
   float sun = light.r * cloudShadow(P.xz, uTime) * riderShadow(P);
   vec3 lightIn = uSunColor * 0.30 * (0.25 + 0.75 * sun) + uAmbSky * 0.65;
-  vec3 bed = mix(vec3(0.10, 0.26, 0.22), vec3(0.02, 0.10, 0.13), smoothstep(0.0, 3.2, depth)) * lightIn;
-  float fres = 0.06 + 0.94 * pow(1.0 - saturate(dot(N, V)), 4.5);
-  vec3 col = mix(bed, sky, clamp(fres * 1.08 + 0.14, 0.0, 0.92));
+  float caustFade = (1.0 - smoothstep(240.0, 460.0, dist)) * smoothstep(0.06, 0.38, depth) * exp(-depth * 0.36) * sun;
+  float caust = caustFade > 0.005 ? voronoiCaustic(P.xz * 0.22 + N.xz * 1.1, uTime * 0.85) * caustFade : 0.0;
+  vec3 bedCol = pebbleBed(P.xz + N.xz * 0.9, dist) * 0.9;
+  vec3 bedBase = mix(bedCol, vec3(0.02, 0.11, 0.14), smoothstep(0.25, 3.2, depth));
+  vec3 bed = bedBase * lightIn + mix(bedBase * 2.2, vec3(0.45, 0.96, 0.88), 0.52) * uSunColor * caust * 1.25;
+  float fres = 0.05 + 0.95 * pow(1.0 - saturate(dot(N, V)), 4.6);
+  vec3 col = mix(bed, sky, clamp(fres * 1.04 + 0.10, 0.0, 0.90));
   vec3 H = normalize(uSunDir + V);
-  col += uSunColor * pow(saturate(dot(N, H)), 380.0) * 1.8 * sun;
+  float ndh = saturate(dot(N, H));
+  vec2 pUv1 = P.xz * 0.06 + fract(vec2( 0.022, -0.016) * uTime);
+  vec2 pUv2 = mat2( 0.866, -0.500, 0.500,  0.866) * (P.xz * 0.09) + fract(vec2(-0.019,  0.024) * uTime) + 0.37;
+  vec2 pUv3 = mat2( 0.707,  0.707, -0.707, 0.707) * (P.xz * 0.13) + fract(vec2( 0.015,  0.021) * uTime) + 0.71;
+  float p1 = smoothstep(0.32, 0.72, texture(uRipple, pUv1).b);
+  float p2 = smoothstep(0.32, 0.72, texture(uRipple, pUv2).a);
+  float p3 = smoothstep(0.32, 0.72, texture(uRipple, pUv3).b);
+  float pGlint = smoothstep(0.24, 0.58, p1 * p2 * p3) * mix(0.20, 1.0, pow(ndh, 3.5)) * sun * smoothstep(0.08, 0.45, depth) * (1.0 - smoothstep(220.0, 560.0, dist));
+  col += uSunColor * (pow(ndh, 380.0) * 1.6 * sun + pGlint * 2.2);
   // soft wet-pebble rim where tarn meets basin shore (blends naturally into terrain.js bankW)
   col = mix(vec3(0.08, 0.11, 0.10) * lightIn, col, smoothstep(0.06, 0.55, depth));
   float alpha = smoothstep(0.0, 0.72, depth);
@@ -473,7 +693,7 @@ ${ATMOSPHERE}
 void main(){
   float u = vFall.x, t = vFall.y, k = clamp(vFall.z, 0.0, 1.0), seed = vFall.w;
   float a = (t - uTime) * 0.55;
-  float strands = ntex(vec2((u + seed) * 60.0, a * 256.0 * 0.11)).r * 0.55 + ntex(vec2((u + seed) * 150.0 + 9.0, a * 256.0 * 0.23)).g * 0.45;
+  float strands = ntex(vec2((u + seed) * 28.0, a * 256.0 * 0.075)).r * 0.55 + ntex(vec2((u + seed) * 68.0 + 9.0, a * 256.0 * 0.15)).g * 0.45;
   float clumps = ntex(vec2((u + seed) * 20.0 + 3.0, a * 256.0 * 0.05)).b;
   float body = mix(1.0, 0.74, smoothstep(0.05, 0.7, k));
   float cut = mix(-0.05, 0.42, smoothstep(0.0, 0.85, k)) - (clumps - 0.5) * 0.35;

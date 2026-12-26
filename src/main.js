@@ -164,11 +164,11 @@ async function boot() {
   world.add(cranes.mesh);
 
   setLoad(0.84, '正在升起浮空仙山与天瀑…');
-  const skyIslands = (game.skyIslands = await SkyIslands.load(renderer, terrain, sky));
+  const skyIslands = (game.skyIslands = await SkyIslands.load(renderer, terrain, sky, './assets/skyislands', params.get('q') || 'high'));
   world.add(skyIslands.group);
 
   setLoad(0.88, '正在栽植十里桃林与古木…');
-  const trees = (game.trees = new PaintedTrees(terrain, river, skyIslands.treePlacements));
+  const trees = (game.trees = new PaintedTrees(terrain, river, skyIslands.treePlacements, renderer));
   world.add(trees.group);
 
   setLoad(0.92, '正在唤醒御风灵器…');
@@ -378,6 +378,8 @@ function render(dt) {
   game.backdrop?.update(camera);
   game.terrain.select(game.terrain.mainView, camera);
   game.meadow.update(camera);
+  game.trees?.update(camera);
+  game.skyIslands?.updateMeadow(camera);
   game.town.update(dt, U.uTime.value, camera);
   game.water.update(camera);
   renderer.info.reset();
