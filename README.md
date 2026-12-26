@@ -1,3 +1,5 @@
+> **Fork Notice / 原作声明**：本仓库基于 Jacob Miller 的开源项目 [jjcm/petalwake](https://github.com/jjcm/petalwake)（MIT License）进行中式仙侠大世界方向的二次改造与探索。原始代码与基础框架版权归原作者所有，详见 [LICENSE](./LICENSE)。
+
 Warning: Complete slop. I haven't read a single line of this repo. -Jacob
 
 # Petalwake
